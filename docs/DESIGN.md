@@ -51,7 +51,7 @@ web.py       FastAPI app
 templates/   Jinja2
 static/      one stylesheet
 tests/       pytest
-docker/      Dockerfile.web, Dockerfile.worker
+docker/      Dockerfile: one image, `web` and `worker` are two commands of it
 bench/       OCR benchmark: pages, rendered screenshots, bench.py
 ```
 

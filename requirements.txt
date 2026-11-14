@@ -1,0 +1,9 @@
+Jinja2==3.1.6
+PyJWT[crypto]==2.15.1
+fastapi==0.122.0
+httpx==0.28.1
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+pytest==9.1.1
+rapidocr==3.10.0
+uvicorn==0.38.0

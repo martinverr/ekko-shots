@@ -8,11 +8,6 @@ PNG_DIR="${SCRIPT_DIR}/png"
 TEMP_DIR="/mnt/c/Users/NiPoGi/AppData/Local/Temp/shots-bench"
 EDGE="/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
 
-# If running inside snap confinement where /init is not mounted, re-exec via systemd-run
-if [[ ! -e /init && -e /var/lib/snapd/hostfs/init ]] && command -v systemd-run >/dev/null 2>&1; then
-  exec systemd-run --user --pipe --wait --quiet /bin/bash "$0" "$@"
-fi
-
 # Clean any existing temp folder and initialize directories
 rm -rf "${TEMP_DIR}"
 mkdir -p "${TEMP_DIR}"
