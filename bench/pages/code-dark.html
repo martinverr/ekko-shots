@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Code Answer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 412px;
+      min-height: 915px;
+      margin: 0;
+      font-family: Roboto, "Segoe UI", Arial, sans-serif;
+      background-color: #1e1e1e;
+      color: #d4d4d4;
+      padding: 18px 14px;
+    }
+    h1 {
+      font-size: 18px;
+      line-height: 1.4;
+      font-weight: 600;
+      color: #75beff;
+      margin-bottom: 14px;
+    }
+    p {
+      font-size: 14.5px;
+      line-height: 1.5;
+      color: #cccccc;
+      margin-bottom: 14px;
+    }
+    .code-container {
+      background-color: #252526;
+      border: 1px solid #333333;
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 14px;
+      overflow-x: hidden;
+    }
+    pre {
+      margin: 0;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+      line-height: 1.45;
+      color: #d4d4d4;
+      white-space: pre;
+    }
+    .kw { color: #569cd6; font-weight: bold; }
+    .fn { color: #dcdcaa; }
+    .str { color: #ce9178; }
+    .num { color: #b5cea8; }
+    .com { color: #6a9955; font-style: italic; }
+    .typ { color: #4ec9b0; }
+  </style>
+</head>
+<body>
+  <h1>How to safely handle bounded concurrency in Python asyncio?</h1>
+  <p>
+    When pulling continuous data streams from network sockets or message brokers, creating unbounded background tasks quickly exhausts system memory and causes socket throttling. To enforce predictable resource usage, wrap your worker coroutines with an explicit concurrency barrier using an asyncio semaphore, ensuring upstream generation pauses whenever active processing capacity reaches its threshold.
+  </p>
+  <div class="code-container">
+<pre><span class="kw">import</span> asyncio
+<span class="kw">from</span> typing <span class="kw">import</span> <span class="typ">AsyncIterable</span>, <span class="typ">List</span>
+
+<span class="kw">async def</span> <span class="fn">fetch_payload</span>(item_id: <span class="typ">int</span>) -&gt; <span class="typ">dict</span>:
+    <span class="com"># Simulate network fetch with bounded latency</span>
+    <span class="kw">await</span> asyncio.<span class="fn">sleep</span>(<span class="num">0.05</span>)
+    <span class="kw">return</span> {<span class="str">"id"</span>: item_id, <span class="str">"status"</span>: <span class="str">"ok"</span>}
+
+<span class="kw">async def</span> <span class="fn">worker</span>(sem: asyncio.<span class="typ">Semaphore</span>, item_id: <span class="typ">int</span>, sink: <span class="typ">List</span>[<span class="typ">dict</span>]) -&gt; <span class="kw">None</span>:
+    <span class="kw">async with</span> sem:
+        <span class="kw">try</span>:
+            data = <span class="kw">await</span> <span class="fn">fetch_payload</span>(item_id)
+            sink.<span class="fn">append</span>(data)
+        <span class="kw">except</span> <span class="typ">Exception</span> <span class="kw">as</span> exc:
+            <span class="fn">print</span>(<span class="str">f"Worker failed for item {item_id}: {exc}"</span>)
+
+<span class="kw">async def</span> <span class="fn">process_stream</span>(stream: <span class="typ">AsyncIterable</span>[<span class="typ">int</span>], max_conc: <span class="typ">int</span> = <span class="num">10</span>) -&gt; <span class="typ">List</span>[<span class="typ">dict</span>]:
+    sem = asyncio.<span class="typ">Semaphore</span>(max_conc)
+    tasks: <span class="typ">List</span>[asyncio.<span class="typ">Task</span>] = []
+    results: <span class="typ">List</span>[<span class="typ">dict</span>] = []
+    <span class="kw">async for</span> item_id <span class="kw">in</span> stream:
+        task = asyncio.<span class="fn">create_task</span>(<span class="fn">worker</span>(sem, item_id, results))
+        tasks.<span class="fn">append</span>(task)
+    <span class="com"># Drain pending operations across worker pool</span>
+    <span class="kw">await</span> asyncio.<span class="fn">gather</span>(*tasks, return_exceptions=<span class="kw">True</span>)
+    <span class="kw">return</span> results</pre>
+  </div>
+  <p>
+    Note that this approach guards the dispatch loop cleanly. If your input stream contains millions of elements or remains indefinitely active, consider combining this pattern with a worker queue or bounded consumer task pool to avoid keeping references to finished task handles in system memory.
+  </p>
+</body>
+</html>

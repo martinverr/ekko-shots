@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chat</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 412px;
+      min-height: 915px;
+      margin: 0;
+      font-family: Roboto, "Segoe UI", Arial, sans-serif;
+      background-color: #efeae2;
+      color: #111b21;
+      display: flex;
+      flex-direction: column;
+    }
+    .header {
+      background-color: #075e54;
+      color: #ffffff;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background-color: #25d366;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 16px;
+    }
+    .header-info h1 {
+      font-size: 17px;
+      font-weight: 500;
+    }
+    .header-info p {
+      font-size: 12px;
+      color: #d1e7dd;
+    }
+    .chat-container {
+      flex: 1;
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bubble {
+      max-width: 82%;
+      padding: 8px 10px;
+      font-size: 14.5px;
+      line-height: 1.4;
+      position: relative;
+      word-wrap: break-word;
+      box-shadow: 0 1px 0.5px rgba(11,20,26,.13);
+    }
+    .bubble.incoming {
+      align-self: flex-start;
+      background-color: #ffffff;
+      border-radius: 0 8px 8px 8px;
+    }
+    .bubble.outgoing {
+      align-self: flex-end;
+      background-color: #dcf8c6;
+      border-radius: 8px 0 8px 8px;
+    }
+    .time {
+      font-size: 11px;
+      color: #667781;
+      float: right;
+      margin-left: 8px;
+      margin-top: 4px;
+    }
+    .check {
+      color: #53bdeb;
+      font-size: 11px;
+      margin-left: 2px;
+    }
+    .footer {
+      background-color: #f0f2f5;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-top: 1px solid #e9edef;
+    }
+    .input-mock {
+      flex: 1;
+      background: #ffffff;
+      padding: 10px 16px;
+      border-radius: 20px;
+      color: #8696a0;
+      font-size: 14px;
+      border: 1px solid #e9edef;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="avatar">MR</div>
+    <div class="header-info">
+      <h1>Marco Rinaldi</h1>
+      <p>online</p>
+    </div>
+  </div>
+  <div class="chat-container">
+    <div class="bubble incoming">
+      Ciao! Sei già arrivato in stazione a Bologna? Io sono appena salito sul treno regionale per venire in città.
+      <span class="time">09:12</span>
+    </div>
+    <div class="bubble outgoing">
+      Sì, sono arrivato cinque minuti fa perché lunedì c'è sempre un traffico terribile sui viali. Ti aspetto davanti all'uscita principale.
+      <span class="time">09:14<span class="check">✓✓</span></span>
+    </div>
+    <div class="bubble incoming">
+      Perfetto. Il treno però è in ritardo di circa dieci minuti, così avremo un po' meno tempo prima dell'inizio della presentazione.
+      <span class="time">09:15</span>
+    </div>
+    <div class="bubble outgoing">
+      Non preoccuparti, il convegno comincia più tardi, verso le dieci e mezza. Abbiamo tutto il tempo per prendere un caffè con calma.
+      <span class="time">09:17<span class="check">✓✓</span></span>
+    </div>
+    <div class="bubble incoming">
+      Ottima notizia! Hai già stampato i documenti con i grafici del piano economico o preferisci esaminarli direttamente dal tablet?
+      <span class="time">09:18</span>
+    </div>
+    <div class="bubble outgoing">
+      Ho portato sia i fascicoli cartacei sia i file digitali, così possiamo verificare ogni dettaglio insieme agli ingegneri comunali.
+      <span class="time">09:20<span class="check">✓✓</span></span>
+    </div>
+    <div class="bubble incoming">
+      Benissimo, perché l'assessore ha chiesto chiarimenti specifici sui costi dei materiali e sulle tempistiche complessive del cantiere.
+      <span class="time">09:22</span>
+    </div>
+    <div class="bubble outgoing">
+      Nessun problema, la relazione tecnica è chiarissima ed è già stata approvata venerdì scorso dalla direzione lavori. A tra poco!
+      <span class="time">09:24<span class="check">✓✓</span></span>
+    </div>
+  </div>
+  <div class="footer">
+    <div class="input-mock">Scrivi un messaggio...</div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Banca Digitale</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 412px;
+      min-height: 915px;
+      margin: 0;
+      font-family: Roboto, "Segoe UI", Arial, sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      padding: 16px 14px;
+    }
+    .header-card {
+      background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+      border: 1px solid #475569;
+    }
+    .bank-name {
+      font-size: 13px;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+    .balance-label {
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .balance-val {
+      font-size: 26px;
+      font-weight: 700;
+      color: #ffffff;
+      margin: 4px 0 8px 0;
+    }
+    .account-details {
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+    .order-ref {
+      font-size: 12px;
+      color: #38bdf8;
+      font-family: Consolas, "Courier New", monospace;
+      margin-top: 4px;
+    }
+    .list-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 10px;
+      padding-left: 2px;
+    }
+    .tx-item {
+      background-color: #1e293b;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border: 1px solid #334155;
+    }
+    .tx-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      max-width: 250px;
+    }
+    .tx-desc {
+      font-size: 14px;
+      font-weight: 500;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tx-sub {
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .tx-amount {
+      font-size: 14.5px;
+      font-weight: 600;
+      text-align: right;
+    }
+    .amount-neg {
+      color: #f87171;
+    }
+    .amount-pos {
+      color: #4ade80;
+    }
+  </style>
+</head>
+<body>
+  <div class="header-card">
+    <div class="bank-name">Aurora Banca Privata</div>
+    <div class="balance-label">Saldo disponibile</div>
+    <div class="balance-val">4.829,15 €</div>
+    <div class="account-details">IBAN: IT60 X 05428 11101 000000123456</div>
+    <div class="order-ref">Ultima operazione: ORD-2026-048817</div>
+  </div>
+  <div class="list-title">Movimenti recenti</div>
+  
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Bonifico SEPA fornitore materiali</div>
+      <div class="tx-sub">14/11/2026 • Rif: ORD-2026-048817</div>
+    </div>
+    <div class="tx-amount amount-neg">−1.234,56 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Accredito stipendio mensile</div>
+      <div class="tx-sub">12/11/2026 • Studio Ingegneria Associati</div>
+    </div>
+    <div class="tx-amount amount-pos">+2.150,00 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Supermercato Conad City</div>
+      <div class="tx-sub">11/11/2026 • Pagamento POS carta</div>
+    </div>
+    <div class="tx-amount amount-neg">−84,30 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Rifornimento Eni Station</div>
+      <div class="tx-sub">09/11/2026 • Distributore tangenziale</div>
+    </div>
+    <div class="tx-amount amount-neg">−65,00 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Ristorante Antica Trattoria</div>
+      <div class="tx-sub">08/11/2026 • Cena aziendale centro</div>
+    </div>
+    <div class="tx-amount amount-neg">−52,40 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Canone fibra ottica Vodafone</div>
+      <div class="tx-sub">05/11/2026 • Addebito diretto SDD</div>
+    </div>
+    <div class="tx-amount amount-neg">−32,90 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Farmacia Comunale Centrale</div>
+      <div class="tx-sub">04/11/2026 • Spesa sanitaria detraibile</div>
+    </div>
+    <div class="tx-amount amount-neg">−28,75 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Rimborso spese trasferta Milano</div>
+      <div class="tx-sub">02/11/2026 • Bonifico ricevuto contabilità</div>
+    </div>
+    <div class="tx-amount amount-pos">+185,50 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Libreria Feltrinelli Centro</div>
+      <div class="tx-sub">01/11/2026 • Acquisto testi professionali</div>
+    </div>
+    <div class="tx-amount amount-neg">−46,00 €</div>
+  </div>
+
+  <div class="tx-item">
+    <div class="tx-info">
+      <div class="tx-desc">Abbonamento streaming digitale</div>
+      <div class="tx-sub">28/10/2026 • Canone mensile servizio</div>
+    </div>
+    <div class="tx-amount amount-neg">−15,99 €</div>
+  </div>
+</body>
+</html>

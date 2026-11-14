@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chat Scuro</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 412px;
+      min-height: 915px;
+      margin: 0;
+      font-family: Roboto, "Segoe UI", Arial, sans-serif;
+      background-color: #0b141a;
+      color: #e9edef;
+      display: flex;
+      flex-direction: column;
+    }
+    .header {
+      background-color: #1f2c34;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid #222e35;
+    }
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background-color: #00a884;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 16px;
+    }
+    .header-info h1 {
+      font-size: 17px;
+      font-weight: 500;
+      color: #e9edef;
+    }
+    .header-info p {
+      font-size: 12px;
+      color: #8696a0;
+    }
+    .chat-container {
+      flex: 1;
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bubble {
+      max-width: 82%;
+      padding: 8px 10px;
+      font-size: 14.5px;
+      line-height: 1.4;
+      position: relative;
+      word-wrap: break-word;
+      box-shadow: 0 1px 0.5px rgba(0,0,0,0.3);
+    }
+    .bubble.incoming {
+      align-self: flex-start;
+      background-color: #202c33;
+      color: #e9edef;
+      border-radius: 0 8px 8px 8px;
+    }
+    .bubble.outgoing {
+      align-self: flex-end;
+      background-color: #005c4b;
+      color: #e9edef;
+      border-radius: 8px 0 8px 8px;
+    }
+    .time {
+      font-size: 11px;
+      color: #8696a0;
+      float: right;
+      margin-left: 8px;
+      margin-top: 4px;
+    }
+    .check {
+      color: #53bdeb;
+      font-size: 11px;
+      margin-left: 2px;
+    }
+    .footer {
+      background-color: #1f2c34;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-top: 1px solid #222e35;
+    }
+    .input-mock {
+      flex: 1;
+      background: #2a3942;
+      padding: 10px 16px;
+      border-radius: 20px;
+      color: #8696a0;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="avatar">CF</div>
+    <div class="header-info">
+      <h1>Chiara Fontana</h1>
+      <p>online</p>
+    </div>
+  </div>
+  <div class="chat-container">
+    <div class="bubble incoming">
+      Buonasera! Sei riuscito a parlare con il geometra per i lavori di ristrutturazione dell'appartamento in collina?
+      <span class="time">19:40</span>
+    </div>
+    <div class="bubble outgoing">
+      Sì, ci siamo sentiti oggi pomeriggio perché volevo chiarire la questione delle pareti divisorie e dei nuovi serramenti.
+      <span class="time">19:42<span class="check">✓✓</span></span>
+    </div>
+    <div class="bubble incoming">
+      Cosa ha detto riguardo alla cucina? È possibile montare l'isola centrale con il piano cottura a induzione?
+      <span class="time">19:43</span>
+    </div>
+    <div class="bubble outgoing">
+      Ha confermato che si può fare senza difficoltà, però lunedì dobbiamo far passare i cavi elettrici dedicati sotto la pavimentazione.
+      <span class="time">19:45<span class="check">✓✓</span></span>
+    </div>
+    <div class="bubble incoming">
+      Meno male! Temevo che le spese salissero ancora più del previsto, dato che i materiali edili sono già aumentati parecchio.
+      <span class="time">19:46</span>
+    </div>
+    <div class="bubble outgoing">
+      In realtà abbiamo concordato un preventivo bloccato, così non avremo brutte sorprese prima della consegna ufficiale delle chiavi.
+      <span class="time">19:48<span class="check">✓✓</span></span>
+    </div>
+    <div class="bubble incoming">
+      Ottimo lavoro! Quando cominceranno a posare il gres porcellanato nella zona giorno e nei due bagni?
+      <span class="time">19:50</span>
+    </div>
+    <div class="bubble outgoing">
+      I piastrellisti arriveranno giovedì mattina presto. Sarà una settimana intensa ma finalmente vediamo la conclusione del progetto.
+      <span class="time">19:52<span class="check">✓✓</span></span>
+    </div>
+  </div>
+  <div class="footer">
+    <div class="input-mock">Messaggio...</div>
+  </div>
+</body>
+</html>
