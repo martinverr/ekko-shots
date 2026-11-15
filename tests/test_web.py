@@ -1,0 +1,308 @@
+"""Tests for shots web interface and security."""
+
+import importlib
+from pathlib import Path
+import time
+from types import SimpleNamespace
+
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+import jwt
+import pytest
+
+import db
+from tests.conftest import insert_shot
+
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+ISSUER = "https://team.cloudflareaccess.com"
+
+EXPECTED_CSP = (
+    "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; "
+    "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
+
+
+def make_token(**changes):
+    claims = {"aud": "aud-1", "iss": ISSUER, "exp": int(time.time()) + 60, "email": "me@example.com"} | changes
+    return jwt.encode({k: v for k, v in claims.items() if v is not None}, KEY, algorithm="RS256")
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """Set up a test environment with SQLite index, originals, and test web client."""
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    thumbs_dir = index_dir / "thumbs"
+    thumbs_dir.mkdir()
+    originals_dir = tmp_path / "originals"
+    originals_dir.mkdir()
+
+    conn = db.connect(str(index_dir / "shots.sqlite3"))
+    db.migrate(conn)
+
+    # shot 1: older
+    id1 = insert_shot(
+        conn,
+        path="shot1.png",
+        taken_at=1000,
+        lines=["first line hello", "invoice total 100 euro"],
+        width=1080,
+        height=2400,
+    )
+    (originals_dir / "shot1.png").write_bytes(b"image1-bytes")
+    (thumbs_dir / f"{id1}.webp").write_bytes(b"thumb1-bytes")
+
+    # shot 2: newer
+    (originals_dir / "sub").mkdir()
+    id2 = insert_shot(
+        conn,
+        path="sub/shot2.png",
+        taken_at=2000,
+        lines=["coffee receipt 5 euro", "payment done"],
+        width=720,
+        height=1280,
+    )
+    (originals_dir / "sub" / "shot2.png").write_bytes(b"image2-bytes")
+    (thumbs_dir / f"{id2}.webp").write_bytes(b"thumb2-bytes")
+
+    # shot 3: undecodable, newest
+    id3 = insert_shot(
+        conn,
+        path="broken.png",
+        taken_at=3000,
+        lines=[],
+        width=0,
+        height=0,
+    )
+    (originals_dir / "broken.png").write_bytes(b"broken-bytes")
+
+    # shot 4: path points outside originals
+    id_outside = insert_shot(
+        conn,
+        path="../outside.png",
+        taken_at=4000,
+        lines=["outside file"],
+    )
+
+    monkeypatch.setenv("SHOTS_INDEX", str(index_dir))
+    monkeypatch.setenv("SHOTS_ORIGINALS", str(originals_dir))
+    monkeypatch.setenv("SHOTS_AUTH", "off")
+
+    import access
+    importlib.reload(access)
+    import web
+    importlib.reload(web)
+
+    client = TestClient(web.app, raise_server_exceptions=False)
+    yield SimpleNamespace(
+        client=client,
+        conn=conn,
+        index_dir=index_dir,
+        originals_dir=originals_dir,
+        thumbs_dir=thumbs_dir,
+        id1=id1,
+        id2=id2,
+        id3=id3,
+        id_outside=id_outside,
+    )
+    conn.close()
+
+
+def assert_security_headers(resp):
+    assert resp.headers["content-security-policy"] == EXPECTED_CSP
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert resp.headers["referrer-policy"] == "no-referrer"
+    assert resp.headers["x-robots-tag"] == "noindex"
+
+
+def test_grid_lists_newest_first(env):
+    resp = env.client.get("/")
+    assert resp.status_code == 200
+    assert_security_headers(resp)
+    assert resp.headers["cache-control"] == "no-store"
+
+    # id3 (taken_at 3000) before id2 (taken_at 2000) before id1 (taken_at 1000)
+    pos3 = resp.text.find(f"/s/{env.id3}")
+    pos2 = resp.text.find(f"/s/{env.id2}")
+    pos1 = resp.text.find(f"/s/{env.id1}")
+    assert -1 < pos3 < pos2 < pos1
+
+    # undecodable shot shows filename instead of img
+    assert "broken.png" in resp.text
+    assert f"/thumb/{env.id3}" not in resp.text
+    assert f"/thumb/{env.id2}" in resp.text
+
+
+def test_search_by_piece_of_word_and_caption(env):
+    # piece of word "invo" matching "invoice"
+    resp = env.client.get("/?q=invo")
+    assert resp.status_code == 200
+    assert f"/s/{env.id1}?q=invo" in resp.text
+    assert "invoice total 100 euro" in resp.text
+    assert f"/s/{env.id2}" not in resp.text
+
+    # short term "pay" matching "payment"
+    resp2 = env.client.get("/?q=pay")
+    assert resp2.status_code == 200
+    assert f"/s/{env.id2}?q=pay" in resp2.text
+    assert "payment done" in resp2.text
+
+
+def test_older_newer_links_keep_q(env):
+    # insert 65 extra shots matching search term "pageitem"
+    for i in range(65):
+        insert_shot(
+            env.conn,
+            path=f"page_{i}.png",
+            taken_at=5000 + i,
+            lines=[f"pageitem line {i}"],
+        )
+
+    # page 1 has more results: Older appears, Newer does not
+    r1 = env.client.get("/?q=pageitem")
+    assert r1.status_code == 200
+    assert "Older" in r1.text
+    assert "Newer" not in r1.text
+    assert "/?page=2&amp;q=pageitem" in r1.text or "/?page=2&q=pageitem" in r1.text
+
+    # page 2: Newer appears and keeps q, Older does not since only 65 total
+    r2 = env.client.get("/?page=2&q=pageitem")
+    assert r2.status_code == 200
+    assert "Newer" in r2.text
+    assert "Older" not in r2.text
+    assert "page=1" in r2.text
+    assert "q=pageitem" in r2.text
+
+
+def test_viewer_rects_and_details(env):
+    # with query: one rect with 5 decimal numbers
+    resp = env.client.get(f"/s/{env.id1}?q=invoice")
+    assert resp.status_code == 200
+    assert "<rect" in resp.text
+    assert 'x="0.10000"' in resp.text
+    assert 'y="0.10000"' in resp.text
+    assert 'width="0.80000"' in resp.text
+    assert 'height="0.05000"' in resp.text
+    assert "style=" not in resp.text
+    assert "<details><summary>Text</summary><pre>" in resp.text
+    assert "first line hello\ninvoice total 100 euro" in resp.text
+    assert "← Back" in resp.text
+    assert "/?q=invoice" in resp.text
+
+    # without query: no rects inside svg
+    resp_no_q = env.client.get(f"/s/{env.id1}")
+    assert resp_no_q.status_code == 200
+    assert "<rect" not in resp_no_q.text
+
+    # shot with no lines omits details element
+    resp_empty = env.client.get(f"/s/{env.id3}")
+    assert resp_empty.status_code == 200
+    assert "<details>" not in resp_empty.text
+
+
+def test_xss_query_escaped(env):
+    payload = "<script>alert(1)</script>"
+    resp = env.client.get(f"/?q={payload}")
+    assert resp.status_code == 200
+    assert payload not in resp.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in resp.text
+    assert "No screenshot contains “&lt;script&gt;alert(1)&lt;/script&gt;”." in resp.text
+
+
+def test_file_endpoint_bytes_and_cache(env):
+    resp = env.client.get(f"/file/{env.id1}")
+    assert resp.status_code == 200
+    assert resp.content == b"image1-bytes"
+    assert resp.headers["cache-control"] == "private, max-age=86400"
+    assert_security_headers(resp)
+
+
+def test_file_outside_originals_gives_404(env):
+    resp = env.client.get(f"/file/{env.id_outside}")
+    assert resp.status_code == 404
+    assert resp.text == "Not Found"
+    assert_security_headers(resp)
+
+
+def test_thumb_200_and_404(env):
+    resp = env.client.get(f"/thumb/{env.id1}")
+    assert resp.status_code == 200
+    assert resp.content == b"thumb1-bytes"
+    assert resp.headers["cache-control"] == "private, max-age=86400"
+
+    resp_missing = env.client.get(f"/thumb/{env.id3}")
+    assert resp_missing.status_code == 404
+
+
+def test_unknown_ids_give_404(env):
+    assert env.client.get("/s/999999").status_code == 404
+    assert env.client.get("/file/999999").status_code == 404
+    assert env.client.get("/thumb/999999").status_code == 404
+
+
+def test_security_headers_and_no_store(env):
+    # on normal page
+    r_page = env.client.get("/")
+    assert_security_headers(r_page)
+    assert r_page.headers["cache-control"] == "no-store"
+
+    # on 404
+    r_404 = env.client.get("/s/999999")
+    assert_security_headers(r_404)
+    assert r_404.headers["cache-control"] == "no-store"
+
+
+def test_auth_on_enforces_tokens(env, monkeypatch):
+    monkeypatch.delenv("SHOTS_AUTH", raising=False)
+    monkeypatch.setenv("ACCESS_TEAM", "team")
+    monkeypatch.setenv("ACCESS_AUD", "aud-1")
+    monkeypatch.setenv("ACCESS_EMAILS", "me@example.com")
+
+    import access
+    importlib.reload(access)
+    signing = SimpleNamespace(key=KEY.public_key())
+    monkeypatch.setattr(access, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
+
+    import web
+    importlib.reload(web)
+    client = TestClient(web.app, raise_server_exceptions=False)
+
+    # /health is always open
+    r_health = client.get("/health")
+    assert r_health.status_code == 200
+    assert r_health.text == "ok"
+
+    routes = ["/", f"/s/{env.id1}", f"/file/{env.id1}", f"/thumb/{env.id1}", "/static/style.css"]
+
+    # 403 Forbidden without token
+    for route in routes:
+        resp = client.get(route)
+        assert resp.status_code == 403, f"{route} did not return 403"
+        assert resp.text == "Forbidden"
+        assert_security_headers(resp)
+        assert resp.headers["cache-control"] == "no-store"
+
+    # 200 with valid token
+    headers = {"cf-access-jwt-assertion": make_token()}
+    for route in routes:
+        resp = client.get(route, headers=headers)
+        assert resp.status_code == 200, f"{route} did not return 200"
+
+
+def test_missing_database_gives_503(tmp_path, monkeypatch):
+    empty_index = tmp_path / "empty_index"
+    empty_index.mkdir()
+    monkeypatch.setenv("SHOTS_INDEX", str(empty_index))
+    monkeypatch.setenv("SHOTS_AUTH", "off")
+
+    import access
+    importlib.reload(access)
+    import web
+    importlib.reload(web)
+
+    client = TestClient(web.app, raise_server_exceptions=False)
+    resp = client.get("/")
+    assert resp.status_code == 503
+    assert resp.text == "The index is not ready yet"
+    assert resp.headers["cache-control"] == "no-store"
+    assert_security_headers(resp)

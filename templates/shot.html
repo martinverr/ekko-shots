@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="viewer">
+  <a class="back-link" href="{{ back_url }}">← Back</a>
+  <div class="image-wrap">
+    <img src="/file/{{ shot.id }}" width="{{ shot.width }}" height="{{ shot.height }}" alt="{{ shot.filename }}">
+    <svg viewBox="0 0 1 1" preserveAspectRatio="none">
+      {% for r in rects %}
+      <rect x="{{ r.x }}" y="{{ r.y }}" width="{{ r.width }}" height="{{ r.height }}"></rect>
+      {% endfor %}
+    </svg>
+  </div>
+  <div class="meta">
+    <div>{{ shot.formatted_time }}</div>
+    <div class="file-name">{{ shot.filename }}</div>
+    <div><a href="/file/{{ shot.id }}">Original</a></div>
+  </div>
+  {% if all_lines %}
+  <details><summary>Text</summary><pre>{{ all_lines|join('\n') }}</pre></details>
+  {% endif %}
+</main>
+{% endblock %}
