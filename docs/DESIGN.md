@@ -150,6 +150,9 @@ Loop, every `SCAN_SECONDS` (30):
 4. A file that cannot be decoded gets a row with no lines, so it is not retried forever;
    the error is logged with the path.
 
+A pass reads at most 20 images, newest first, then scans again without waiting: a
+screenshot taken during a backlog is searchable in about a minute, not after the backlog.
+
 Thumbnails: `thumbs/<id>.webp`, 360 px wide, height capped at 800 px (cropped from the
 top for tall captures).
 
@@ -168,8 +171,8 @@ Server-rendered pages, no JavaScript.
 - Outlines are `<rect>` elements in an SVG laid over the image (`viewBox="0 0 1 1"`,
   `preserveAspectRatio="none"`): no inline styles, so the CSP can stay strict.
 - Headers on every response: `Content-Security-Policy: default-src 'none'; img-src 'self';
-  style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
-  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`,
   `Cache-Control: private` on images and `no-store` on pages.
 - File paths come from the database by id, never from the request.
 
