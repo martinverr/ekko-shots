@@ -1,22 +1,28 @@
 {% extends "base.html" %}
 {% block content %}
 <main class="viewer">
-  <a class="back-link" href="{{ back_url }}">← Back</a>
-  <div class="image-wrap">
-    <img src="/file/{{ shot.id }}" width="{{ shot.width }}" height="{{ shot.height }}" alt="{{ shot.filename }}">
-    <svg viewBox="0 0 1 1" preserveAspectRatio="none">
-      {% for r in rects %}
-      <rect x="{{ r.x }}" y="{{ r.y }}" width="{{ r.width }}" height="{{ r.height }}"></rect>
-      {% endfor %}
-    </svg>
-  </div>
-  <div class="meta">
+  <aside class="side">
+    <a class="back-link" href="{{ back_url }}">← Back</a>
     <div>{{ shot.formatted_time }}</div>
     <div class="file-name">{{ shot.filename }}</div>
     <div><a href="/file/{{ shot.id }}">Original</a></div>
+  </aside>
+  <div class="stage{% if shot.height > shot.width * 3 %} tall{% endif %}">
+    {% if shot.width == 0 %}
+    <p class="empty">{{ shot.filename }}</p>
+    {% else %}
+    <svg class="shot" role="img" aria-label="{{ shot.filename }}" width="{{ shot.width }}" height="{{ shot.height }}" viewBox="0 0 {{ shot.width }} {{ shot.height }}">
+      <image href="/file/{{ shot.id }}" width="{{ shot.width }}" height="{{ shot.height }}"/>
+      <svg width="{{ shot.width }}" height="{{ shot.height }}" viewBox="0 0 1 1" preserveAspectRatio="none">
+        {% for r in rects %}<rect x="{{ r.x }}" y="{{ r.y }}" width="{{ r.width }}" height="{{ r.height }}"></rect>{% endfor %}
+      </svg>
+    </svg>
+    {% endif %}
   </div>
-  {% if all_lines %}
-  <details><summary>Text</summary><pre>{{ all_lines|join('\n') }}</pre></details>
-  {% endif %}
+  <aside class="text">
+    {% if all_lines %}
+    <details open><summary>Text</summary><pre>{{ all_lines|join('\n') }}</pre></details>
+    {% endif %}
+  </aside>
 </main>
 {% endblock %}

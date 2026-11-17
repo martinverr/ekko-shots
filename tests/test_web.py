@@ -178,26 +178,48 @@ def test_viewer_rects_and_details(env):
     # with query: one rect with 5 decimal numbers
     resp = env.client.get(f"/s/{env.id1}?q=invoice")
     assert resp.status_code == 200
+    assert f'<image href="/file/{env.id1}"' in resp.text
+    assert "<img" not in resp.text
+    assert "style=" not in resp.text
     assert "<rect" in resp.text
     assert 'x="0.10000"' in resp.text
     assert 'y="0.10000"' in resp.text
     assert 'width="0.80000"' in resp.text
     assert 'height="0.05000"' in resp.text
-    assert "style=" not in resp.text
-    assert "<details><summary>Text</summary><pre>" in resp.text
+    assert "<details open><summary>Text</summary><pre>" in resp.text
     assert "first line hello\ninvoice total 100 euro" in resp.text
     assert "← Back" in resp.text
     assert "/?q=invoice" in resp.text
+    assert 'class="stage"' in resp.text
+    assert 'class="stage tall"' not in resp.text
+    assert '<aside class="side">' in resp.text
+    assert '<aside class="text">' in resp.text
 
     # without query: no rects inside svg
     resp_no_q = env.client.get(f"/s/{env.id1}")
     assert resp_no_q.status_code == 200
     assert "<rect" not in resp_no_q.text
 
-    # shot with no lines omits details element
+    # shot with no lines omits details element, width 0 shows filename and no svg
     resp_empty = env.client.get(f"/s/{env.id3}")
     assert resp_empty.status_code == 200
-    assert "<details>" not in resp_empty.text
+    assert "<details" not in resp_empty.text
+    assert '<p class="empty">broken.png</p>' in resp_empty.text
+    assert "<svg" not in resp_empty.text
+    assert '<aside class="text">' in resp_empty.text
+
+    # scrolling capture (height > 3 * width) gets tall stage class
+    id_tall = insert_shot(
+        env.conn,
+        path="tall.png",
+        taken_at=5000,
+        lines=["tall screenshot"],
+        width=720,
+        height=2400,
+    )
+    resp_tall = env.client.get(f"/s/{id_tall}")
+    assert resp_tall.status_code == 200
+    assert 'class="stage tall"' in resp_tall.text
 
 
 def test_xss_query_escaped(env):
