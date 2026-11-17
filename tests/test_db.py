@@ -58,3 +58,25 @@ def test_readonly_connection(tmp_path, conn):
             """
         )
     ro_conn.close()
+
+
+def test_a_connection_can_move_between_threads(tmp_path):
+    import threading
+
+    path = str(tmp_path / "threads.sqlite3")
+    migrate(connect(path))
+    conn = connect(path, readonly=True)
+    errors = []
+
+    def use():
+        try:
+            conn.execute("SELECT count(*) FROM shots").fetchone()
+            conn.close()
+        except Exception as error:
+            errors.append(error)
+
+    thread = threading.Thread(target=use)
+    thread.start()
+    thread.join()
+    assert errors == []
+

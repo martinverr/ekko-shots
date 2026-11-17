@@ -1,11 +1,16 @@
 {% extends "base.html" %}
+{% block head %}
+{% if all_lines %}
+<script src="/static/copy.js" defer></script>
+{% endif %}
+{% endblock %}
 {% block content %}
 <main class="viewer">
   <aside class="side">
-    <a class="back-link" href="{{ back_url }}">← Back</a>
-    <div>{{ shot.formatted_time }}</div>
-    <div class="file-name">{{ shot.filename }}</div>
-    <div><a href="/file/{{ shot.id }}">Original</a></div>
+    <a href="{{ back_url }}">← Back</a>
+    <p class="when">{{ shot.formatted_time }}</p>
+    <p class="file-name">{{ shot.filename }}</p>
+    <a href="/file/{{ shot.id }}">Original</a>
   </aside>
   <div class="stage{% if shot.height > shot.width * 3 %} tall{% endif %}">
     {% if shot.width == 0 %}
@@ -21,7 +26,7 @@
   </div>
   <aside class="text">
     {% if all_lines %}
-    <details open><summary>Text</summary><pre>{{ all_lines|join('\n') }}</pre></details>
+    <details open><summary>Text</summary><div class="copy-box"><button class="copy" type="button" data-copy>Copy</button><pre>{{ all_lines|join('\n') }}</pre></div></details>
     {% endif %}
   </aside>
 </main>

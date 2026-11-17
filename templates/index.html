@@ -1,12 +1,18 @@
 {% extends "base.html" %}
+{% block head %}
+<script src="/static/upload.js" defer></script>
+{% endblock %}
 {% block content %}
-<div class="search-bar">
-  <form class="search-form" action="/" method="get">
+<header class="bar">
+  <form class="search" action="/" method="get" role="search">
     <input type="search" name="q" value="{{ q }}" aria-label="Search screenshots" placeholder="Search screenshots"{% if not q %} autofocus{% endif %}>
-    <button>Search</button>
   </form>
-</div>
+  <input class="visually-hidden" id="add" type="file" multiple accept="image/png,image/jpeg,image/webp">
+  <label class="add" for="add">Add</label>
+</header>
 <main>
+  <h1 class="visually-hidden">Shots</h1>
+  <p class="status" id="status" role="status" hidden></p>
   {% if not shots %}
     {% if not q %}
       <p class="empty">Nothing here yet.</p>
@@ -16,6 +22,9 @@
   {% else %}
     <div class="grid">
       {% for shot in shots %}
+        {% if loop.first or shot.month != loop.previtem.month %}
+        <h2 class="month">{{ shot.month }}</h2>
+        {% endif %}
         <a class="cell" href="{{ shot.href }}">
           {% if shot.width > 0 %}
             <img src="/thumb/{{ shot.id }}" loading="lazy" alt="{{ shot.filename }}" width="{{ shot.thumb_w }}" height="{{ shot.thumb_h }}">
@@ -40,4 +49,5 @@
     {% endif %}
   {% endif %}
 </main>
+<div class="drop" aria-hidden="true">Drop to add</div>
 {% endblock %}

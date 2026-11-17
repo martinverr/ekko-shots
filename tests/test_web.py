@@ -17,7 +17,7 @@ KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 ISSUER = "https://team.cloudflareaccess.com"
 
 EXPECTED_CSP = (
-    "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; "
+    "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; font-src 'self'; "
     "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 
@@ -186,8 +186,9 @@ def test_viewer_rects_and_details(env):
     assert 'y="0.10000"' in resp.text
     assert 'width="0.80000"' in resp.text
     assert 'height="0.05000"' in resp.text
-    assert "<details open><summary>Text</summary><pre>" in resp.text
+    assert '<details open><summary>Text</summary><div class="copy-box"><button class="copy" type="button" data-copy>Copy</button><pre>' in resp.text
     assert "first line hello\ninvoice total 100 euro" in resp.text
+    assert '<script src="/static/copy.js" defer></script>' in resp.text
     assert "← Back" in resp.text
     assert "/?q=invoice" in resp.text
     assert 'class="stage"' in resp.text
@@ -200,10 +201,12 @@ def test_viewer_rects_and_details(env):
     assert resp_no_q.status_code == 200
     assert "<rect" not in resp_no_q.text
 
-    # shot with no lines omits details element, width 0 shows filename and no svg
+    # shot with no lines omits details element, copy button, script; width 0 shows filename and no svg
     resp_empty = env.client.get(f"/s/{env.id3}")
     assert resp_empty.status_code == 200
     assert "<details" not in resp_empty.text
+    assert "data-copy" not in resp_empty.text
+    assert "/static/copy.js" not in resp_empty.text
     assert '<p class="empty">broken.png</p>' in resp_empty.text
     assert "<svg" not in resp_empty.text
     assert '<aside class="text">' in resp_empty.text
@@ -262,6 +265,13 @@ def test_unknown_ids_give_404(env):
     assert env.client.get("/thumb/999999").status_code == 404
 
 
+def test_copy_script_served(env):
+    # static copy script served with 200
+    resp = env.client.get("/static/copy.js")
+    assert resp.status_code == 200
+    assert "navigator.clipboard.writeText" in resp.text
+
+
 def test_security_headers_and_no_store(env):
     # on normal page
     r_page = env.client.get("/")
@@ -294,7 +304,7 @@ def test_auth_on_enforces_tokens(env, monkeypatch):
     assert r_health.status_code == 200
     assert r_health.text == "ok"
 
-    routes = ["/", f"/s/{env.id1}", f"/file/{env.id1}", f"/thumb/{env.id1}", "/static/style.css"]
+    routes = ["/", f"/s/{env.id1}", f"/file/{env.id1}", f"/thumb/{env.id1}", "/static/style.css", "/static/copy.js"]
 
     # 403 Forbidden without token
     for route in routes:
@@ -328,3 +338,80 @@ def test_missing_database_gives_503(tmp_path, monkeypatch):
     assert resp.text == "The index is not ready yet"
     assert resp.headers["cache-control"] == "no-store"
     assert_security_headers(resp)
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"pixels"
+SAME_ORIGIN = {"origin": "http://testserver"}
+
+
+def test_home_has_add_and_month_headings(env):
+    resp = env.client.get("/")
+    assert '<input class="visually-hidden" id="add" type="file" multiple' in resp.text
+    assert '<label class="add" for="add">Add</label>' in resp.text
+    assert '<script src="/static/upload.js" defer></script>' in resp.text
+    # every shot of the fixture is from January 1970: one heading for all of them
+    assert resp.text.count('<h2 class="month">January 1970</h2>') == 1
+    assert "style=" not in resp.text
+
+
+def test_upload_stores_the_image_under_uploads(env):
+    resp = env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": "Schermata%20del%20gioved%C3%AC.png"})
+    assert resp.status_code == 201
+    assert resp.text == "Schermata del giovedì.png"
+    assert (env.originals_dir / "uploads" / resp.text).read_bytes() == PNG
+    # nothing half-written is left behind
+    assert [p.name for p in (env.originals_dir / "uploads").iterdir()] == [resp.text]
+
+
+def test_upload_name_cannot_leave_the_folder_and_follows_the_content(env):
+    jpeg = b"\xff\xd8\xff\xe0" + b"pixels"
+    resp = env.client.post("/upload", content=jpeg, headers=SAME_ORIGIN | {"x-filename": "..%2F..%2Fevil%3Cb%3E.png"})
+    assert resp.status_code == 201
+    assert resp.text == "evil_b_.jpg"
+    assert (env.originals_dir / "uploads" / "evil_b_.jpg").exists()
+    assert not (env.originals_dir.parent / "evil_b_.jpg").exists()
+
+    webp = b"RIFF\x00\x00\x00\x00WEBPVP8 "
+    assert env.client.post("/upload", content=webp, headers=SAME_ORIGIN | {"x-filename": "C%3A%5Cshots%5Cwin.webp"}).text == "win.webp"
+    # no name at all, then the same name again
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).text == "screenshot.png"
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).text == "screenshot-2.png"
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": ".hidden.png"}).text == "hidden.png"
+
+
+def test_upload_refuses_what_is_not_an_image_or_too_large(env, monkeypatch):
+    resp = env.client.post("/upload", content=b"<svg onload=alert(1)>", headers=SAME_ORIGIN | {"x-filename": "a.png"})
+    assert resp.status_code == 400
+    assert env.client.post("/upload", content=b"", headers=SAME_ORIGIN).status_code == 400
+
+    import web
+    monkeypatch.setattr(web, "MAX_UPLOAD", 10)
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).status_code == 413
+    assert not (env.originals_dir / "uploads").exists() or not list((env.originals_dir / "uploads").iterdir())
+
+
+def test_upload_needs_the_same_origin(env):
+    for headers in ({}, {"origin": "https://evil.example"}, {"origin": "null"}):
+        resp = env.client.post("/upload", content=PNG, headers=headers)
+        assert resp.status_code == 403
+        assert_security_headers(resp)
+    assert not (env.originals_dir / "uploads").exists()
+
+
+def test_upload_needs_access(env, monkeypatch):
+    monkeypatch.delenv("SHOTS_AUTH", raising=False)
+    monkeypatch.setenv("ACCESS_TEAM", "team")
+    monkeypatch.setenv("ACCESS_AUD", "aud-1")
+    monkeypatch.setenv("ACCESS_EMAILS", "me@example.com")
+    import access
+    importlib.reload(access)
+    signing = SimpleNamespace(key=KEY.public_key())
+    monkeypatch.setattr(access, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
+    import web
+    importlib.reload(web)
+    client = TestClient(web.app, raise_server_exceptions=False)
+
+    assert client.post("/upload", content=PNG, headers=SAME_ORIGIN).status_code == 403
+    assert client.get("/static/upload.js").status_code == 403
+    good = SAME_ORIGIN | {"cf-access-jwt-assertion": make_token()}
+    assert client.post("/upload", content=PNG, headers=good).status_code == 201

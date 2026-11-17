@@ -26,7 +26,7 @@ phone ── sync app ──> webdav ──> [originals] ──> worker ──> 
 |---|---|---|---|---|
 | `webdav` (rclone) | receives the phone's Screenshots folder | LAN address only | read-write | none |
 | `worker` | OCR, thumbnails, index | nothing | read-only | read-write |
-| `web` | search page, viewer | loopback, then a tunnel | read-only | read-write mount, database opened `mode=ro` |
+| `web` | search page, viewer, uploads from the browser | loopback, then a tunnel | read-write, it only adds files under `uploads/` | read-write mount, database opened `mode=ro` |
 
 - `originals` is a mirror of the phone's folder: plain files with their own names. The
   worker never moves, renames or deletes them, so any sync tool can be used.
@@ -158,7 +158,8 @@ top for tall captures).
 
 ## Web
 
-Server-rendered pages, no JavaScript.
+Server-rendered pages. Two small scripts: `static/copy.js` for the Copy button on the recognised
+text and `static/upload.js` for adding images from the browser.
 
 | Route | Returns |
 |---|---|
@@ -166,15 +167,42 @@ Server-rendered pages, no JavaScript.
 | `GET /s/{id}` `?q=` | the image with the matching lines outlined, its date and file name |
 | `GET /file/{id}` | the original |
 | `GET /thumb/{id}` | the thumbnail |
+| `POST /upload` | stores the request body as one image under `uploads/`; the name comes from `X-Filename` |
 | `GET /health` | `ok`, no auth |
 
 - Outlines are `<rect>` elements in an SVG laid over the image (`viewBox="0 0 1 1"`,
   `preserveAspectRatio="none"`): no inline styles, so the CSP can stay strict.
-- Headers on every response: `Content-Security-Policy: default-src 'none'; img-src 'self';
+- Headers on every response: `Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self';
   style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`,
   `Cache-Control: private` on images and `no-store` on pages.
 - File paths come from the database by id, never from the request.
+
+### Adding from the browser
+
+The `Add` button and dropping files on the home page send each image to `POST /upload`,
+for screenshots taken on a computer. The worker then finds the file like any other.
+
+- The body is the file itself, at most 25 MB, and must start like a PNG, JPEG or WebP;
+  the stored extension follows the content, not the name.
+- The name is a label only: no folders, anything but letters, digits, space, `.`, `-`, `_`
+  becomes `_`, a taken name gets `-2`, `-3`… The file is written under a dot name and
+  renamed when complete, so the worker never reads half of it.
+- Requests that change something must carry an `Origin` equal to the `Host`: another site
+  cannot make the browser upload here.
+- A phone sync that mirrors deletions would remove `uploads/`, which the phone does not
+  have: keep deletions off in the sync app, or exclude that folder there.
+
+### Look and motion
+
+No rules or boxes around parts of the page: they are told apart by the space between them
+and by three type roles (small-caps label, body, quiet secondary text). The only line is a
+hairline on the pictures themselves, because a white screenshot on a white page has no edge.
+
+Motion only where it answers the user: the Copy button and the drop overlay fade (150 ms),
+the upload message eases in (200 ms), a pressed thumbnail or button gives by 2-3%. Nothing
+moves on navigation or while typing. `prefers-reduced-motion` keeps the fades and drops the
+movement.
 
 ## Access
 
