@@ -20,6 +20,7 @@
 <main>
   <h1 class="visually-hidden">Shots</h1>
   <p class="status" id="status" role="status" hidden></p>
+  <div id="results">
   {% if not shots %}
     {% if not q %}
       <p class="empty">Nothing here yet.</p>
@@ -30,16 +31,20 @@
     <div class="grid">
       {% for shot in shots %}
         {% if loop.first or shot.month != loop.previtem.month %}
-        <h2 class="month">{{ shot.month }}</h2>
+        <h2 class="month" id="{{ shot.month_id }}">{{ shot.month }}</h2>
         {% endif %}
-        <a class="cell" href="{{ shot.href }}">
-          {% if shot.width > 0 %}
-            <img src="/thumb/{{ shot.id }}" loading="lazy" alt="{{ shot.filename }}" width="{{ shot.thumb_w }}" height="{{ shot.thumb_h }}">
-          {% else %}
-            <div class="undecodable">{{ shot.filename }}</div>
-          {% endif %}
-          <div class="caption">{{ shot.caption }}</div>
-        </a>
+        <div class="cell" data-id="{{ shot.id }}" data-kind="image">
+          <a class="cell-link" href="{{ shot.href }}" aria-labelledby="cap-{{ shot.id }}">
+            <span class="thumb">
+              {% if shot.width > 0 %}
+                <img src="/thumb/{{ shot.id }}" alt="" loading="lazy" width="{{ shot.thumb_w }}" height="{{ shot.thumb_h }}">
+              {% else %}
+                <span class="tile-note">{{ shot.filename }}</span>
+              {% endif %}
+            </span>
+          </a>
+          <p class="caption" id="cap-{{ shot.id }}" data-fallback="{{ shot.fallback }}">{{ shot.caption }}</p>
+        </div>
       {% endfor %}
     </div>
     {% if newer_url or older_url %}
@@ -55,6 +60,7 @@
       </nav>
     {% endif %}
   {% endif %}
+  </div>
 </main>
 <div class="drop" aria-hidden="true">Drop to add</div>
 {% endblock %}

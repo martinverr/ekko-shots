@@ -126,13 +126,14 @@ def index(
         fn = Path(row["path"]).name
         thumb_w = min(w, 360) if w > 0 else 0
         thumb_h = min(800, round(h * thumb_w / w)) if w > 0 else 0
+        dt = datetime.fromtimestamp(row["taken_at"])
 
         if q:
             matches = search.matching_lines(conn, row["id"], q)
-            caption = matches[0]["text"] if matches else format_date(row["taken_at"])
+            fallback = matches[0]["text"] if matches else format_date(row["taken_at"])
             href = f"/s/{row['id']}?q={quote_plus(q)}"
         else:
-            caption = f"{datetime.fromtimestamp(row['taken_at']):%-d %b, %H:%M}"
+            fallback = f"{dt:%-d %b, %H:%M}"
             href = f"/s/{row['id']}"
 
         items.append({
@@ -142,9 +143,11 @@ def index(
             "height": h,
             "thumb_w": thumb_w,
             "thumb_h": thumb_h,
-            "caption": caption,
+            "caption": fallback,
+            "fallback": fallback,
             "href": href,
-            "month": f"{datetime.fromtimestamp(row['taken_at']):%B %Y}",
+            "month": f"{dt:%B %Y}",
+            "month_id": f"m-{dt:%Y-%m}",
         })
 
     newer_url = None

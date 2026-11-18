@@ -154,12 +154,6 @@ a {
   backdrop-filter: blur(16px);
 }
 
-@media (max-width: 639px) {
-  .bar {
-    grid-template-columns: auto 1fr auto;
-  }
-}
-
 .search {
   grid-column: 2;
   position: relative;
@@ -196,6 +190,21 @@ a {
   display: flex;
   align-items: center;
   gap: var(--s1);
+}
+
+/* Task 11 restores the filter column (auto 1fr auto) */
+@media (max-width: 639px) {
+  .bar {
+    grid-template-columns: 1fr auto;
+  }
+
+  .search {
+    grid-column: 1;
+  }
+
+  .bar-actions {
+    grid-column: 2;
+  }
 }
 
 .icon-btn {
@@ -278,11 +287,21 @@ a {
   translate: -50% -4px;
 }
 
+.bar-actions [data-tip]:last-child::after {
+  left: auto;
+  right: 0;
+  translate: 0 4px;
+}
+
 @media (hover: hover) and (pointer: fine) {
   [data-tip]:hover::after {
     opacity: 1;
     translate: -50% 0;
     transition-delay: 500ms;
+  }
+
+  .bar-actions [data-tip]:last-child:hover::after {
+    translate: 0 0;
   }
 }
 
@@ -292,12 +311,16 @@ a {
   translate: -50% 0;
 }
 
+.bar-actions [data-tip]:last-child:focus-visible::after {
+  translate: 0 0;
+}
+
 /* home */
 
 main {
-  max-width: 1200px;
+  max-width: var(--page);
   margin: 0 auto;
-  padding: 16px 16px 48px;
+  padding: var(--s2) var(--gutter) 120px;
 }
 
 .status,
@@ -319,26 +342,79 @@ main {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 28px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: var(--s6) 20px;
+}
+
+@media (max-width: 639px) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: var(--s5) var(--s3);
+  }
 }
 
 .month {
   grid-column: 1 / -1;
-  margin: 20px 0 -12px;
+  margin: 40px 0 -16px;
+  scroll-margin-top: 96px;
 }
 
 .month:first-child {
-  margin-top: 0;
+  margin-top: var(--s2);
 }
 
 .cell {
+  position: relative;
+}
+
+.cell-link {
   display: block;
+  border-radius: var(--r-xl);
   color: inherit;
   font-weight: 400;
 }
 
-.cell img,
+/* cover the caption too so clicking it opens the viewer */
+.cell-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.cell-link:focus-visible {
+  outline: none;
+}
+
+.cell-link:focus-visible .thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.thumb {
+  display: block;
+  aspect-ratio: 9 / 16;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--surface-2);
+  /* a hairline on the tile itself: a white screenshot on a white page has no edge */
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
+  transition: transform var(--dur-base) var(--ease-out), outline-color var(--dur-base) ease;
+}
+
+.thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.cell-link:active .thumb {
+  transform: scale(0.98);
+  transition-duration: var(--dur-press), var(--dur-base);
+}
+
 svg.shot {
   display: block;
   width: 100%;
@@ -349,25 +425,25 @@ svg.shot {
   outline-offset: -1px;
 }
 
-.cell img {
-  transition: transform 140ms var(--ease-out);
-}
-
-.cell:active img {
-  transform: scale(0.98);
-}
-
-.cell .undecodable {
-  padding: 24px 0;
-  font-size: 13px;
-  color: var(--text-2);
+.tile-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  height: 100%;
+  padding: var(--s3);
+  font-size: var(--text-sm);
+  color: var(--muted);
+  text-align: center;
   word-break: break-all;
 }
 
-.cell .caption {
-  padding-top: 8px;
-  font-size: 13px;
+.caption {
+  padding-top: var(--s2);
+  font-size: var(--text-sm);
   color: var(--text-2);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -493,8 +569,17 @@ pre {
     color: var(--text);
   }
 
-  .cell:hover {
+  .cell-link:hover {
+    color: inherit;
     text-decoration: none;
+  }
+
+  .cell:hover .thumb {
+    transform: scale(1.03);
+  }
+
+  .cell:hover .cell-link:not(:focus-visible) .thumb {
+    outline-color: var(--hairline-hover);
   }
 
   .copy {
@@ -566,7 +651,8 @@ pre {
 
 /* less motion asked for: keep the fades, drop the movement */
 @media (prefers-reduced-motion: reduce) {
-  .cell:active img,
+  .cell:hover .thumb,
+  .cell-link:active .thumb,
   .copy:active,
   .icon-btn:active {
     transform: none;
@@ -577,6 +663,12 @@ pre {
   [data-tip]:focus-visible::after,
   #add:focus-visible + [data-tip]::after {
     translate: -50% 0;
+  }
+
+  .bar-actions [data-tip]:last-child::after,
+  .bar-actions [data-tip]:last-child:hover::after,
+  .bar-actions [data-tip]:last-child:focus-visible::after {
+    translate: 0 0;
   }
 
   @starting-style {

@@ -120,6 +120,7 @@ def test_grid_lists_newest_first(env):
     assert resp.status_code == 200
     assert_security_headers(resp)
     assert resp.headers["cache-control"] == "no-store"
+    assert '<div id="results">' in resp.text
 
     # id3 (taken_at 3000) before id2 (taken_at 2000) before id1 (taken_at 1000)
     pos3 = resp.text.find(f"/s/{env.id3}")
@@ -127,10 +128,14 @@ def test_grid_lists_newest_first(env):
     pos1 = resp.text.find(f"/s/{env.id1}")
     assert -1 < pos3 < pos2 < pos1
 
-    # undecodable shot shows filename instead of img
-    assert "broken.png" in resp.text
+    # cell links point to captions and images carry empty alt
+    assert f'aria-labelledby="cap-{env.id2}"' in resp.text
+    assert f'id="cap-{env.id2}"' in resp.text
+    assert f'<img src="/thumb/{env.id2}" alt=""' in resp.text
+
+    # undecodable shot shows filename inside tile-note instead of img
+    assert '<span class="tile-note">broken.png</span>' in resp.text
     assert f"/thumb/{env.id3}" not in resp.text
-    assert f"/thumb/{env.id2}" in resp.text
 
 
 def test_search_by_piece_of_word_and_caption(env):
@@ -353,7 +358,9 @@ def test_home_has_add_and_month_headings(env):
     assert '<script src="/static/upload.js" defer></script>' in resp.text
     assert '<script type="module" src="/static/js/theme.js"></script>' in resp.text
     # every shot of the fixture is from January 1970: one heading for all of them
-    assert resp.text.count('<h2 class="month">January 1970</h2>') == 1
+    assert resp.text.count('<h2 class="month" id="m-1970-01">January 1970</h2>') == 1
+    assert f'data-id="{env.id1}" data-kind="image"' in resp.text
+    assert 'data-fallback="' in resp.text
     assert "style=" not in resp.text
 
 
