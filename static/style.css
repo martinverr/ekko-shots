@@ -582,6 +582,11 @@ pre {
     outline-color: var(--hairline-hover);
   }
 
+  /* after the lift: a pressed tile is also hovered, and the press must win */
+  .cell .cell-link:active .thumb {
+    transform: scale(0.98);
+  }
+
   .copy {
     min-height: 32px;
     opacity: 0;
@@ -653,6 +658,7 @@ pre {
 @media (prefers-reduced-motion: reduce) {
   .cell:hover .thumb,
   .cell-link:active .thumb,
+  .cell .cell-link:active .thumb,
   .copy:active,
   .icon-btn:active {
     transform: none;
