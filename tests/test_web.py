@@ -199,7 +199,8 @@ def test_viewer_rects_and_details(env):
     # without query: no rects inside svg
     resp_no_q = env.client.get(f"/s/{env.id1}")
     assert resp_no_q.status_code == 200
-    assert "<rect" not in resp_no_q.text
+    shot_svg = resp_no_q.text.split('<svg class="shot"', 1)[1].split("</svg>\n", 1)[0]
+    assert "<rect" not in shot_svg
 
     # shot with no lines omits details element, copy button, script; width 0 shows filename and no svg
     resp_empty = env.client.get(f"/s/{env.id3}")
@@ -208,7 +209,7 @@ def test_viewer_rects_and_details(env):
     assert "data-copy" not in resp_empty.text
     assert "/static/copy.js" not in resp_empty.text
     assert '<p class="empty">broken.png</p>' in resp_empty.text
-    assert "<svg" not in resp_empty.text
+    assert '<svg class="shot"' not in resp_empty.text
     assert '<aside class="text">' in resp_empty.text
 
     # scrolling capture (height > 3 * width) gets tall stage class
@@ -347,11 +348,49 @@ SAME_ORIGIN = {"origin": "http://testserver"}
 def test_home_has_add_and_month_headings(env):
     resp = env.client.get("/")
     assert '<input class="visually-hidden" id="add" type="file" multiple' in resp.text
-    assert '<label class="add" for="add">Add</label>' in resp.text
+    assert '<label class="icon-btn" for="add" aria-label="Add files" data-tip="Add files">' in resp.text
+    assert 'href="#i-image-plus"' in resp.text
     assert '<script src="/static/upload.js" defer></script>' in resp.text
+    assert '<script type="module" src="/static/js/theme.js"></script>' in resp.text
     # every shot of the fixture is from January 1970: one heading for all of them
     assert resp.text.count('<h2 class="month">January 1970</h2>') == 1
     assert "style=" not in resp.text
+
+
+def test_theme_cookie_and_icons(env):
+    r_none = env.client.get("/")
+    assert r_none.status_code == 200
+    assert '<html lang="en">' in r_none.text
+    assert 'aria-pressed="false"' in r_none.text
+    assert 'id="i-trash"' in r_none.text
+    assert "style=" not in r_none.text
+
+    r_dark = env.client.get("/", headers={"cookie": "theme=dark"})
+    assert r_dark.status_code == 200
+    assert '<html lang="en" data-theme="dark">' in r_dark.text
+    assert 'aria-pressed="true"' in r_dark.text
+    assert "style=" not in r_dark.text
+
+    r_dark_shot = env.client.get(f"/s/{env.id1}", headers={"cookie": "theme=dark"})
+    assert r_dark_shot.status_code == 200
+    assert '<html lang="en" data-theme="dark">' in r_dark_shot.text
+    assert 'id="i-trash"' in r_dark_shot.text
+    assert "style=" not in r_dark_shot.text
+
+    r_bad = env.client.get("/", headers={"cookie": "theme=<script>"})
+    assert r_bad.status_code == 200
+    assert "data-theme=" not in r_bad.text
+    assert 'aria-pressed="false"' in r_bad.text
+
+
+def test_static_cache_control(env):
+    r_css = env.client.get("/static/style.css")
+    assert r_css.status_code == 200
+    assert r_css.headers["cache-control"] == "private, no-cache"
+
+    r_theme = env.client.get("/static/js/theme.js")
+    assert r_theme.status_code == 200
+    assert r_theme.headers["cache-control"] == "private, no-cache"
 
 
 def test_upload_stores_the_image_under_uploads(env):

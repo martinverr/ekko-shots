@@ -1,14 +1,21 @@
 {% extends "base.html" %}
+{% from "macros.html" import icon %}
 {% block head %}
 <script src="/static/upload.js" defer></script>
+<script type="module" src="/static/js/theme.js"></script>
 {% endblock %}
 {% block content %}
+{% set theme = request.cookies.get('theme') %}
 <header class="bar">
   <form class="search" action="/" method="get" role="search">
-    <input type="search" name="q" value="{{ q }}" aria-label="Search screenshots" placeholder="Search screenshots"{% if not q %} autofocus{% endif %}>
+    {{ icon('search') }}
+    <input type="search" name="q" value="{{ q }}" aria-label="Search" placeholder="Search"{% if not q %} autofocus{% endif %}>
   </form>
-  <input class="visually-hidden" id="add" type="file" multiple accept="image/png,image/jpeg,image/webp">
-  <label class="add" for="add">Add</label>
+  <div class="bar-actions">
+    <input class="visually-hidden" id="add" type="file" multiple accept="image/png,image/jpeg,image/webp" aria-label="Add files">
+    <label class="icon-btn" for="add" aria-label="Add files" data-tip="Add files">{{ icon('image-plus') }}</label>
+    <button class="icon-btn" type="button" id="theme" aria-label="Dark theme" data-tip="Dark theme" aria-pressed="{{ 'true' if theme == 'dark' else 'false' }}">{{ icon('moon', 'i-moon') }}{{ icon('sun', 'i-sun') }}</button>
+  </div>
 </header>
 <main>
   <h1 class="visually-hidden">Shots</h1>

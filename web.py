@@ -77,7 +77,10 @@ async def gate_and_headers(request: Request, call_next):
     for k, v in SECURITY_HEADERS.items():
         resp.headers[k] = v
     if "cache-control" not in resp.headers:
-        resp.headers["Cache-Control"] = "no-store"
+        if request.url.path.startswith("/static/") and resp.status_code < 400:
+            resp.headers["Cache-Control"] = "private, no-cache"
+        else:
+            resp.headers["Cache-Control"] = "no-store"
     return resp
 
 

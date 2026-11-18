@@ -6,37 +6,61 @@
 }
 
 :root {
-  --bg: #f9fafc;
-  --surface: #ffffff;
-  --surface-2: #f0f3f6;
-  --border: #e1e4e9;
-  --text: #101419;
-  --text-2: #43484f;
-  --muted: #60656d;
-  --accent: #1458f3;
+  color-scheme: light dark;
+  /* palette */
+  --bg: light-dark(#f9fafc, #0a0c10);
+  --surface: light-dark(#ffffff, #121519);
+  --surface-2: light-dark(#f0f3f6, #1c1f24);
+  --border-strong: light-dark(#82868e, #686d75);
+  --text: light-dark(#101419, #eef0f3);
+  --text-2: light-dark(#43484f, #c3c8ce);
+  --muted: light-dark(#60656d, #a0a5ac);
+  --accent: light-dark(#1458f3, #2d6bf3);
   --on-accent: #ffffff;
-  --accent-hover: #0c4ddf;
-  --accent-text: #0b48d3;
-  --focus: #1458f3;
-  /* strong ease-out: the built-in one is too weak to read as a response */
+  --accent-text: light-dark(#0b48d3, #9cbeff);
+  --accent-soft: light-dark(#e9f0fe, #132548);
+  --focus: light-dark(#1458f3, #598df9);
+  --good: light-dark(#077064, #50d7c3);
+  --danger: light-dark(#be2323, #fb817f);
+  --danger-fill: light-dark(#be2323, #451e1d);
+  --on-danger: light-dark(#ffffff, #fb817f);
+  /* derived */
+  --float: light-dark(#ffffff, #1c1f24);
+  --scrim: light-dark(rgb(249 250 252 / 0.78), rgb(10 12 16 / 0.78));
+  --scrim-strong: light-dark(rgb(249 250 252 / 0.94), rgb(10 12 16 / 0.94));
+  --hairline: light-dark(rgb(16 20 25 / 0.10), rgb(238 240 243 / 0.10));
+  --hairline-hover: light-dark(rgb(16 20 25 / 0.22), rgb(238 240 243 / 0.22));
+  --on-image: rgb(16 20 25 / 0.62);
+  --on-image-hover: rgb(16 20 25 / 0.80);
+  --shadow-float: 0 1px 2px light-dark(rgb(16 20 25 / 0.06), rgb(0 0 0 / 0.40)),
+                  0 12px 32px light-dark(rgb(16 20 25 / 0.14), rgb(0 0 0 / 0.55));
+  /* type */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-base: 16px;
+  --text-lg: 20px;
+  /* space */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px;
+  /* radius */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 12px; --r-xl: 16px; --r-full: 999px;
+  /* layout */
+  --page: 1600px;
+  --gutter: 24px;
+  /* motion: strong ease-out because the built-in one is too weak to read as a response */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 140ms;
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-float: 240ms;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0c10;
-    --surface: #121519;
-    --surface-2: #1c1f24;
-    --border: #26292e;
-    --text: #eef0f3;
-    --text-2: #c3c8ce;
-    --muted: #a0a5ac;
-    --accent: #2d6bf3;
-    --on-accent: #ffffff;
-    --accent-hover: #2260ec;
-    --accent-text: #9cbeff;
-    --focus: #598df9;
-  }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@media (max-width: 639px) {
+  :root { --gutter: 16px; }
 }
 
 *, *::before, *::after {
@@ -47,11 +71,37 @@
 
 body {
   font-family: Inter, system-ui, sans-serif;
-  font-size: 16px;
+  font-size: var(--text-base);
   line-height: 1.5;
+  font-feature-settings: "cv11";
   background: var(--bg);
   color: var(--text);
   min-height: 100vh;
+}
+
+.sprite {
+  display: none;
+}
+
+.i {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.i-sm {
+  width: 18px;
+  height: 18px;
+}
+
+.i-lg {
+  width: 32px;
+  height: 32px;
 }
 
 :focus-visible {
@@ -79,62 +129,167 @@ details summary {
   color: var(--muted);
 }
 
-a,
-.add {
+a {
   color: var(--accent-text);
   font-weight: 500;
   text-decoration: none;
-  transition: color 150ms ease;
+  transition: color var(--dur-fast) ease;
 }
 
-/* the bar: search and Add */
+/* the bar: search, Add and theme toggle */
 
 .bar {
   position: sticky;
   top: 0;
   z-index: 10;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 640px) 1fr;
   align-items: center;
-  gap: 8px;
-  max-width: 1200px;
+  gap: var(--s4);
+  max-width: var(--page);
   margin: 0 auto;
-  padding: 16px 16px 8px;
-  background: var(--bg);
+  padding: var(--s4) var(--gutter);
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+@media (max-width: 639px) {
+  .bar {
+    grid-template-columns: auto 1fr auto;
+  }
 }
 
 .search {
-  flex: 1;
+  grid-column: 2;
+  position: relative;
   min-width: 0;
+}
+
+.search .i {
+  position: absolute;
+  left: var(--s4);
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--muted);
+  pointer-events: none;
 }
 
 .search input {
   width: 100%;
-  min-height: 48px;
-  padding: 0 16px;
+  height: 48px;
+  padding: 0 var(--s4) 0 var(--s7);
   font: inherit;
   color: var(--text);
   background: var(--surface-2);
   border: none;
-  border-radius: 12px;
+  border-radius: var(--r-full);
 }
 
 .search input::placeholder {
   color: var(--muted);
 }
 
-.add {
+.bar-actions {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 8px;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-2);
   cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+
+.icon-btn:active {
+  transform: scale(0.97);
+}
+
+.icon-btn[aria-expanded="true"] {
+  background: var(--surface-2);
 }
 
 /* the file input is hidden, so its focus ring goes on the label that stands for it */
-#add:focus-visible + .add {
+#add:focus-visible + .icon-btn {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+.i-sun {
+  display: none;
+}
+
+:root[data-theme="dark"] .i-moon {
+  display: none;
+}
+
+:root[data-theme="dark"] .i-sun {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .i-moon {
+    display: none;
+  }
+
+  :root:not([data-theme]) .i-sun {
+    display: block;
+  }
+}
+
+/* tooltips */
+
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 4px;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 50;
+  transition: opacity var(--dur-fast) ease, translate var(--dur-fast) var(--ease-out);
+}
+
+[data-tip][data-tip-pos="above"]::after {
+  top: auto;
+  bottom: calc(100% + 6px);
+  translate: -50% -4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-tip]:hover::after {
+    opacity: 1;
+    translate: -50% 0;
+    transition-delay: 500ms;
+  }
+}
+
+[data-tip]:focus-visible::after,
+#add:focus-visible + [data-tip]::after {
+  opacity: 1;
+  translate: -50% 0;
 }
 
 /* home */
@@ -328,10 +483,14 @@ pre {
 
 /* a real pointer: links answer to it, and Copy stays out of the way until the text is pointed at */
 @media (hover: hover) and (pointer: fine) {
-  a:hover,
-  .add:hover {
+  a:hover {
     color: var(--accent);
     text-decoration: underline;
+  }
+
+  .icon-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .cell:hover {
@@ -408,8 +567,16 @@ pre {
 /* less motion asked for: keep the fades, drop the movement */
 @media (prefers-reduced-motion: reduce) {
   .cell:active img,
-  .copy:active {
+  .copy:active,
+  .icon-btn:active {
     transform: none;
+  }
+
+  [data-tip]::after,
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after,
+  #add:focus-visible + [data-tip]::after {
+    translate: -50% 0;
   }
 
   @starting-style {
