@@ -1,16 +1,20 @@
 {% extends "base.html" %}
+{% from "macros.html" import icon %}
 {% block head %}
-{% if all_lines %}
-<script src="/static/copy.js" defer></script>
-{% endif %}
+<script type="module" src="/static/js/viewer.js"></script>
 {% endblock %}
 {% block content %}
-<main class="viewer">
+<main class="viewer" data-id="{{ shot.id }}" data-back="{{ back_url }}">
+  <a class="icon-btn close" href="{{ back_url }}" aria-label="Close" data-tip="Close" autofocus>{{ icon('x') }}</a>
   <aside class="side">
-    <a href="{{ back_url }}">← Back</a>
-    <p class="when">{{ shot.formatted_time }}</p>
-    <p class="file-name">{{ shot.filename }}</p>
-    <a href="/file/{{ shot.id }}">Original</a>
+    <div class="side-head">
+      <h1 class="shot-title" id="title" data-fallback="{{ shot.formatted_time }}">{{ shot.title or shot.formatted_time }}</h1>
+      <p class="when"{% if not shot.title %} hidden{% endif %}>{{ shot.formatted_time }}</p>
+      <p class="file-name">{{ shot.filename }}</p>
+    </div>
+    <div class="side-actions">
+      <a class="side-btn" href="/file/{{ shot.id }}">{{ icon('image', 'i-sm') }}Original</a>
+    </div>
   </aside>
   <div class="stage{% if shot.height > shot.width * 3 %} tall{% endif %}">
     {% if shot.width == 0 %}
@@ -26,7 +30,8 @@
   </div>
   <aside class="text">
     {% if all_lines %}
-    <details open><summary>Text</summary><div class="copy-box"><button class="copy" type="button" data-copy>Copy</button><pre>{{ all_lines|join('\n') }}</pre></div></details>
+    <button class="icon-btn copy" type="button" data-copy aria-label="Copy text" data-tip="Copy text">{{ icon('copy', 'i-copy') }}{{ icon('check', 'i-done') }}</button>
+    <details open><summary>Text</summary><pre>{{ all_lines|join('\n') }}</pre></details>
     {% endif %}
   </aside>
 </main>

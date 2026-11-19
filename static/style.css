@@ -287,7 +287,9 @@ a {
   translate: -50% -4px;
 }
 
-.bar-actions [data-tip]:last-child::after {
+.bar-actions [data-tip]:last-child::after,
+.close[data-tip]::after,
+.copy[data-tip]::after {
   left: auto;
   right: 0;
   translate: 0 4px;
@@ -300,7 +302,9 @@ a {
     transition-delay: 500ms;
   }
 
-  .bar-actions [data-tip]:last-child:hover::after {
+  .bar-actions [data-tip]:last-child:hover::after,
+  .close[data-tip]:hover::after,
+  .copy[data-tip]:hover::after {
     translate: 0 0;
   }
 }
@@ -311,7 +315,9 @@ a {
   translate: -50% 0;
 }
 
-.bar-actions [data-tip]:last-child:focus-visible::after {
+.bar-actions [data-tip]:last-child:focus-visible::after,
+.close[data-tip]:focus-visible::after,
+.copy[data-tip]:focus-visible::after {
   translate: 0 0;
 }
 
@@ -419,9 +425,9 @@ svg.shot {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   /* a hairline on the picture itself: a white screenshot on a white page has no edge */
-  outline: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  outline: 1px solid var(--hairline);
   outline-offset: -1px;
 }
 
@@ -455,8 +461,7 @@ svg.shot {
   margin-top: 48px;
 }
 
-.pagination a,
-.side a {
+.pagination a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -490,8 +495,24 @@ svg.shot {
 .viewer {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--s5);
   max-width: 560px;
+  padding-top: var(--s4);
+}
+
+.close {
+  position: fixed;
+  top: var(--s4);
+  right: var(--s4);
+  z-index: 1;
+  background: var(--surface-2);
+}
+
+@media (max-width: 639px) {
+  .close {
+    top: var(--gutter);
+    right: var(--gutter);
+  }
 }
 
 svg.shot rect {
@@ -505,26 +526,69 @@ svg.shot rect {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: var(--s5);
+}
+
+.side-head {
+  padding-right: 52px;
+}
+
+.shot-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
 }
 
 .side .when {
-  font-weight: 600;
-  margin-top: 8px;
+  font-size: var(--text-md);
+  color: var(--text-2);
+  margin-top: var(--s1);
+  font-variant-numeric: tabular-nums;
 }
 
 .side .file-name {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   word-break: break-all;
+  margin-top: var(--s1);
+}
+
+.side-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.side-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 44px;
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+
+.side-btn:active {
+  transform: scale(0.97);
+}
+
+.text {
+  position: relative;
 }
 
 details summary {
-  padding: 12px 0;
+  padding: 13px 48px 13px 0;
   cursor: pointer;
-}
-
-.copy-box {
-  position: relative;
 }
 
 pre {
@@ -540,24 +604,33 @@ pre {
   position: absolute;
   top: 0;
   right: 0;
-  min-height: 44px;
-  padding: 0 12px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  background: var(--surface-2);
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: opacity 150ms ease, transform 140ms var(--ease-out);
 }
 
-.copy:active {
-  transform: scale(0.97);
+.copy .i {
+  position: absolute;
 }
 
-/* a real pointer: links answer to it, and Copy stays out of the way until the text is pointed at */
+.copy .i-copy {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.copy .i-done {
+  opacity: 0;
+  transform: scale(0.9);
+  color: var(--good);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.copy.is-done .i-copy {
+  opacity: 0;
+}
+
+.copy.is-done .i-done {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* a real pointer: links and buttons answer to it */
 @media (hover: hover) and (pointer: fine) {
   a:hover {
     color: var(--accent);
@@ -567,6 +640,12 @@ pre {
   .icon-btn:hover {
     background: var(--surface-2);
     color: var(--text);
+    text-decoration: none;
+  }
+
+  .side-btn:hover {
+    color: var(--text);
+    text-decoration: none;
   }
 
   .cell-link:hover {
@@ -585,16 +664,6 @@ pre {
   /* after the lift: a pressed tile is also hovered, and the press must win */
   .cell .cell-link:active .thumb {
     transform: scale(0.98);
-  }
-
-  .copy {
-    min-height: 32px;
-    opacity: 0;
-  }
-
-  .copy-box:hover .copy,
-  .copy:focus-visible {
-    opacity: 1;
   }
 }
 
@@ -616,6 +685,16 @@ pre {
     width: 200px;
     align-items: flex-end;
     text-align: right;
+  }
+
+  .side-head {
+    padding-right: 0;
+  }
+
+  .side-actions {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
   }
 
   .stage {
@@ -645,12 +724,11 @@ pre {
   .text {
     flex: none;
     width: 340px;
-    max-height: calc(100dvh - 48px);
-    overflow-y: auto;
   }
 
-  details summary {
-    padding-top: 0;
+  .text pre {
+    max-height: calc(100dvh - 96px);
+    overflow-y: auto;
   }
 }
 
@@ -659,8 +737,9 @@ pre {
   .cell:hover .thumb,
   .cell-link:active .thumb,
   .cell .cell-link:active .thumb,
-  .copy:active,
-  .icon-btn:active {
+  .icon-btn:active,
+  .side-btn:active,
+  .copy .i-done {
     transform: none;
   }
 
@@ -673,7 +752,13 @@ pre {
 
   .bar-actions [data-tip]:last-child::after,
   .bar-actions [data-tip]:last-child:hover::after,
-  .bar-actions [data-tip]:last-child:focus-visible::after {
+  .bar-actions [data-tip]:last-child:focus-visible::after,
+  .close[data-tip]::after,
+  .close[data-tip]:hover::after,
+  .close[data-tip]:focus-visible::after,
+  .copy[data-tip]::after,
+  .copy[data-tip]:hover::after,
+  .copy[data-tip]:focus-visible::after {
     translate: 0 0;
   }
 

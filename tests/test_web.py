@@ -191,11 +191,16 @@ def test_viewer_rects_and_details(env):
     assert 'y="0.10000"' in resp.text
     assert 'width="0.80000"' in resp.text
     assert 'height="0.05000"' in resp.text
-    assert '<details open><summary>Text</summary><div class="copy-box"><button class="copy" type="button" data-copy>Copy</button><pre>' in resp.text
+    assert '<details open><summary>Text</summary><pre>' in resp.text
     assert "first line hello\ninvoice total 100 euro" in resp.text
-    assert '<script src="/static/copy.js" defer></script>' in resp.text
-    assert "← Back" in resp.text
-    assert "/?q=invoice" in resp.text
+    assert '<script type="module" src="/static/js/viewer.js"></script>' in resp.text
+    assert '<a class="icon-btn close" href="/?q=invoice" aria-label="Close" data-tip="Close"' in resp.text
+    assert "← Back" not in resp.text
+    assert 'aria-label="Copy text"' in resp.text
+    assert 'data-tip="Copy text"' in resp.text
+    assert "Copy</button>" not in resp.text
+    assert '<h1 class="shot-title" id="title"' in resp.text
+    assert "Original</a>" in resp.text
     assert 'class="stage"' in resp.text
     assert 'class="stage tall"' not in resp.text
     assert '<aside class="side">' in resp.text
@@ -207,15 +212,16 @@ def test_viewer_rects_and_details(env):
     shot_svg = resp_no_q.text.split('<svg class="shot"', 1)[1].split("</svg>\n", 1)[0]
     assert "<rect" not in shot_svg
 
-    # shot with no lines omits details element, copy button, script; width 0 shows filename and no svg
+    # shot with no lines omits details and copy button; viewer.js still loads for Esc/close; width 0 shows filename and no svg
     resp_empty = env.client.get(f"/s/{env.id3}")
     assert resp_empty.status_code == 200
     assert "<details" not in resp_empty.text
     assert "data-copy" not in resp_empty.text
-    assert "/static/copy.js" not in resp_empty.text
+    assert '<script type="module" src="/static/js/viewer.js"></script>' in resp_empty.text
     assert '<p class="empty">broken.png</p>' in resp_empty.text
     assert '<svg class="shot"' not in resp_empty.text
     assert '<aside class="text">' in resp_empty.text
+    assert "style=" not in resp_empty.text
 
     # scrolling capture (height > 3 * width) gets tall stage class
     id_tall = insert_shot(
@@ -271,10 +277,11 @@ def test_unknown_ids_give_404(env):
     assert env.client.get("/thumb/999999").status_code == 404
 
 
-def test_copy_script_served(env):
-    # static copy script served with 200
-    resp = env.client.get("/static/copy.js")
+def test_viewer_script_served(env):
+    # static viewer script served with 200 and no-cache
+    resp = env.client.get("/static/js/viewer.js")
     assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "private, no-cache"
     assert "navigator.clipboard.writeText" in resp.text
 
 
@@ -310,7 +317,7 @@ def test_auth_on_enforces_tokens(env, monkeypatch):
     assert r_health.status_code == 200
     assert r_health.text == "ok"
 
-    routes = ["/", f"/s/{env.id1}", f"/file/{env.id1}", f"/thumb/{env.id1}", "/static/style.css", "/static/copy.js"]
+    routes = ["/", f"/s/{env.id1}", f"/file/{env.id1}", f"/thumb/{env.id1}", "/static/style.css", "/static/js/viewer.js"]
 
     # 403 Forbidden without token
     for route in routes:
