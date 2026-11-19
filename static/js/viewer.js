@@ -12,7 +12,7 @@ export function initViewer(root, { close }) {
         clearTimeout(timer);
         timer = setTimeout(() => copyBtn.classList.remove("is-done"), 1500);
       } catch {
-        // clipboard access may be denied
+        // announce("Copy failed") lands with lib.js in task 5
       }
     });
   }

@@ -196,6 +196,8 @@ def test_viewer_rects_and_details(env):
     assert '<script type="module" src="/static/js/viewer.js"></script>' in resp.text
     assert '<a class="icon-btn close" href="/?q=invoice" aria-label="Close" data-tip="Close"' in resp.text
     assert "← Back" not in resp.text
+    # Tab reaches the close icon first; autofocus would pin its tooltip on every open
+    assert "autofocus" not in resp.text
     assert 'aria-label="Copy text"' in resp.text
     assert 'data-tip="Copy text"' in resp.text
     assert "Copy</button>" not in resp.text
