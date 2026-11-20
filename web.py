@@ -123,22 +123,50 @@ def index(
     for row in found_shots:
         w = row["width"]
         h = row["height"]
+        kind = row["kind"]
+        pages = row["pages"]
         fn = Path(row["path"]).name
         thumb_w = min(w, 360) if w > 0 else 0
         thumb_h = min(800, round(h * thumb_w / w)) if w > 0 else 0
         dt = datetime.fromtimestamp(row["taken_at"])
 
+        preview = ""
+        first_line = ""
+        if kind == "text":
+            text_rows = conn.execute(
+                "SELECT text FROM lines WHERE shot_id = ? ORDER BY seq LIMIT 300",
+                (row["id"],),
+            ).fetchall()
+            if text_rows:
+                first_line = text_rows[0]["text"]
+                preview = "\n".join(r["text"] for r in text_rows)[:600]
+
         if q:
             matches = search.matching_lines(conn, row["id"], q)
-            fallback = matches[0]["text"] if matches else format_date(row["taken_at"])
+            if matches:
+                fallback = matches[0]["text"]
+            elif kind == "text":
+                fallback = first_line or fn
+            elif kind == "pdf":
+                fallback = fn
+            else:
+                fallback = format_date(row["taken_at"])
             href = f"/s/{row['id']}?q={quote_plus(q)}"
         else:
-            fallback = f"{dt:%-d %b, %H:%M}"
+            if kind == "text":
+                fallback = first_line or fn
+            elif kind == "pdf":
+                fallback = fn
+            else:
+                fallback = f"{dt:%-d %b, %H:%M}"
             href = f"/s/{row['id']}"
 
         items.append({
             "id": row["id"],
             "filename": fn,
+            "kind": kind,
+            "pages": pages,
+            "preview": preview,
             "width": w,
             "height": h,
             "thumb_w": thumb_w,

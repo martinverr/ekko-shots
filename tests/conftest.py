@@ -1,17 +1,24 @@
 """Pytest fixtures and test helpers for shots."""
 
+import hashlib
 import pytest
 
-from db import connect, migrate, write
+from db import STATE_MIGRATIONS, attach_state, connect, migrate, write
 from text import fold, loose
 
 
 @pytest.fixture
 def conn(tmp_path):
     """Provide a migrated SQLite connection backed by a temporary file."""
+    state_file = str(tmp_path / "state.sqlite3")
+    state_conn = connect(state_file)
+    migrate(state_conn, STATE_MIGRATIONS)
+    state_conn.close()
+
     db_file = str(tmp_path / "test.sqlite3")
     connection = connect(db_file)
     migrate(connection)
+    attach_state(connection, state_file)
     yield connection
     connection.close()
 
@@ -23,15 +30,20 @@ def insert_shot(
     lines: list[str],
     width: int = 1080,
     height: int = 2400,
+    kind: str = "image",
+    pages: int = 0,
+    sha256: str | None = None,
 ) -> int:
     """Insert a shot, its OCR lines, and its FTS entry."""
+    if sha256 is None:
+        sha256 = hashlib.sha256(path.encode("utf-8")).hexdigest()
     with write(conn):
         cur = conn.execute(
             """
-            INSERT INTO shots (path, size, mtime_ns, taken_at, width, height, indexed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO shots (path, size, mtime_ns, taken_at, width, height, indexed_at, kind, pages, sha256)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (path, 1000, 1000, taken_at, width, height, 1000),
+            (path, 1000, 1000, taken_at, width, height, 1000, kind, pages, sha256),
         )
         shot_id = cur.lastrowid
         for seq, text in enumerate(lines):

@@ -78,7 +78,7 @@ def find(conn: sqlite3.Connection, query: str, page: int = 1) -> tuple[list[sqli
 
     placeholders = ",".join("?" * len(page_ids))
     rows = conn.execute(
-        f"SELECT id, path, taken_at, width, height FROM shots WHERE id IN ({placeholders})",
+        f"SELECT id, path, taken_at, width, height, kind, pages FROM shots WHERE id IN ({placeholders})",
         page_ids,
     ).fetchall()
     by_id = {row["id"]: row for row in rows}

@@ -46,6 +46,43 @@ MIGRATIONS: list[tuple[int, str, tuple[str, ...]]] = [
             "CREATE VIRTUAL TABLE shots_fts USING fts5(folded, loose, tokenize='trigram')",
         ),
     ),
+    (
+        2,
+        "kinds and content hash",
+        (
+            "ALTER TABLE shots ADD COLUMN kind TEXT NOT NULL DEFAULT 'image'",
+            "ALTER TABLE shots ADD COLUMN pages INTEGER NOT NULL DEFAULT 0",
+            # sha256 of the file: tombstones and titles follow content, not paths
+            "ALTER TABLE shots ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''",
+            "CREATE INDEX shots_sha256 ON shots (sha256)",
+        ),
+    ),
+]
+
+STATE_MIGRATIONS: list[tuple[int, str, tuple[str, ...]]] = [
+    (
+        1,
+        "trash and titles",
+        (
+            """
+            CREATE TABLE deleted (
+                sha256     TEXT    PRIMARY KEY,
+                path       TEXT    NOT NULL,
+                batch      TEXT    NOT NULL,
+                deleted_at INTEGER NOT NULL,
+                purged_at  INTEGER
+            )
+            """,
+            "CREATE INDEX deleted_batch ON deleted (batch)",
+            """
+            CREATE TABLE titles (
+                sha256 TEXT PRIMARY KEY,
+                title  TEXT NOT NULL,
+                folded TEXT NOT NULL
+            )
+            """,
+        ),
+    ),
 ]
 
 
@@ -53,13 +90,19 @@ def connect(path: str, readonly: bool = False) -> sqlite3.Connection:
     """Open a SQLite connection configured for the application."""
     target = f"file:{path}?mode=ro" if readonly else path
     # web opens, uses and closes a request's connection on different pool threads, one at a time
-    conn = sqlite3.connect(target, uri=readonly, isolation_level=None, check_same_thread=False)
+    # uri=True so ATTACH with ?mode=ro works on read-write connections too
+    conn = sqlite3.connect(target, uri=True, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA foreign_keys = ON")
     if not readonly:
         conn.execute("PRAGMA journal_mode = WAL")
     return conn
+
+
+def attach_state(conn: sqlite3.Connection, path: str) -> None:
+    """Make the trash and titles visible to queries on the index as st.*."""
+    conn.execute("ATTACH DATABASE ? AS st", (f"file:{path}?mode=ro",))
 
 
 @contextmanager
@@ -74,12 +117,15 @@ def write(conn: sqlite3.Connection):
         raise
 
 
-def migrate(conn: sqlite3.Connection) -> list[int]:
+def migrate(
+    conn: sqlite3.Connection,
+    migrations: list[tuple[int, str, tuple[str, ...]]] = MIGRATIONS,
+) -> list[int]:
     """Apply any pending schema migrations in order."""
     conn.execute(SCHEMA_VERSION)
     applied = {row[0] for row in conn.execute("SELECT version FROM schema_version")}
     done = []
-    for version, name, statements in MIGRATIONS:
+    for version, name, statements in migrations:
         if version in applied:
             continue
         with write(conn):

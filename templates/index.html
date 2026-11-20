@@ -33,10 +33,14 @@
         {% if loop.first or shot.month != loop.previtem.month %}
         <h2 class="month" id="{{ shot.month_id }}">{{ shot.month }}</h2>
         {% endif %}
-        <div class="cell" data-id="{{ shot.id }}" data-kind="image">
+        <div class="cell" data-id="{{ shot.id }}" data-kind="{{ shot.kind }}">
           <a class="cell-link" href="{{ shot.href }}" aria-labelledby="cap-{{ shot.id }}">
             <span class="thumb">
-              {% if shot.width > 0 %}
+              {% if shot.kind == 'text' %}
+                <span class="tile-text">{{ shot.preview }}</span>
+              {% elif shot.kind == 'pdf' %}
+                <span class="tile-pdf">{{ icon('file-text', 'i-lg') }}<b>PDF</b><span>{{ shot.pages }} {{ 'page' if shot.pages == 1 else 'pages' }}</span></span>
+              {% elif shot.width > 0 %}
                 <img src="/thumb/{{ shot.id }}" alt="" loading="lazy" width="{{ shot.thumb_w }}" height="{{ shot.thumb_h }}">
               {% else %}
                 <span class="tile-note">{{ shot.filename }}</span>

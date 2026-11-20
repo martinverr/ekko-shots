@@ -8,6 +8,6 @@ COPY ocr.py .
 RUN python -c "import ocr, numpy as np; ocr.read(np.zeros((100, 100, 3), dtype=np.uint8))"
 COPY . .
 # A new named volume takes the owner of the directory it is mounted on
-RUN useradd --create-home --uid 1000 app && mkdir /index /originals && chown app:app /index /originals
+RUN useradd --create-home --uid 1000 app && mkdir /index /originals /state && chown app:app /index /originals /state
 USER app
 ENV PYTHONUNBUFFERED=1 TZ=Europe/Rome

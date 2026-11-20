@@ -431,6 +431,21 @@ svg.shot {
   outline-offset: -1px;
 }
 
+.tile-text {
+  display: block;
+  height: 100%;
+  padding: var(--s3);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.tile-pdf,
 .tile-note {
   display: flex;
   flex-direction: column;
@@ -443,6 +458,16 @@ svg.shot {
   color: var(--muted);
   text-align: center;
   word-break: break-all;
+}
+
+.tile-pdf b {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.tile-pdf span {
+  font-size: var(--text-xs);
 }
 
 .caption {

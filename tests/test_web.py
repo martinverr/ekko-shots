@@ -470,3 +470,51 @@ def test_upload_needs_access(env, monkeypatch):
     assert client.get("/static/upload.js").status_code == 403
     good = SAME_ORIGIN | {"cf-access-jwt-assertion": make_token()}
     assert client.post("/upload", content=PNG, headers=good).status_code == 201
+
+
+def test_text_and_pdf_tiles(env):
+    id_txt = insert_shot(
+        env.conn,
+        path="notes.txt",
+        taken_at=6000,
+        lines=["First line of note", "Second line of note"],
+        width=0,
+        height=0,
+        kind="text",
+    )
+    id_pdf1 = insert_shot(
+        env.conn,
+        path="one.pdf",
+        taken_at=7000,
+        lines=["One page PDF"],
+        width=0,
+        height=0,
+        kind="pdf",
+        pages=1,
+    )
+    id_pdf3 = insert_shot(
+        env.conn,
+        path="three.pdf",
+        taken_at=8000,
+        lines=["Three page PDF"],
+        width=0,
+        height=0,
+        kind="pdf",
+        pages=3,
+    )
+
+    resp = env.client.get("/")
+    assert resp.status_code == 200
+    assert f'data-id="{id_txt}" data-kind="text"' in resp.text
+    assert '<span class="tile-text">First line of note\nSecond line of note</span>' in resp.text
+    assert f'id="cap-{id_txt}" data-fallback="First line of note">First line of note</p>' in resp.text
+    assert f'data-id="{id_pdf1}" data-kind="pdf"' in resp.text
+    assert '<b>PDF</b><span>1 page</span>' in resp.text
+    assert f'id="cap-{id_pdf1}" data-fallback="one.pdf">one.pdf</p>' in resp.text
+    assert f'data-id="{id_pdf3}" data-kind="pdf"' in resp.text
+    assert '<b>PDF</b><span>3 pages</span>' in resp.text
+    assert f'id="cap-{id_pdf3}" data-fallback="three.pdf">three.pdf</p>' in resp.text
+
+    q_resp = env.client.get("/?q=Second")
+    assert q_resp.status_code == 200
+    assert f'id="cap-{id_txt}" data-fallback="Second line of note">Second line of note</p>' in q_resp.text
