@@ -39,7 +39,7 @@
               {% if shot.kind == 'text' %}
                 <span class="tile-text">{{ shot.preview }}</span>
               {% elif shot.kind == 'pdf' %}
-                <span class="tile-pdf">{{ icon('file-text', 'i-lg') }}<b>PDF</b><span>{{ shot.pages }} {{ 'page' if shot.pages == 1 else 'pages' }}</span></span>
+                <span class="tile-pdf">{{ icon('file-text', 'i-lg') }}<b>PDF</b><span>{% if shot.pages %}{{ shot.pages }} {{ 'page' if shot.pages == 1 else 'pages' }}{% else %}Can't be read{% endif %}</span></span>
               {% elif shot.width > 0 %}
                 <img src="/thumb/{{ shot.id }}" alt="" loading="lazy" width="{{ shot.thumb_w }}" height="{{ shot.thumb_h }}">
               {% else %}

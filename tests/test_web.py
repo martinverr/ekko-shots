@@ -518,3 +518,13 @@ def test_text_and_pdf_tiles(env):
     q_resp = env.client.get("/?q=Second")
     assert q_resp.status_code == 200
     assert f'id="cap-{id_txt}" data-fallback="Second line of note">Second line of note</p>' in q_resp.text
+
+
+def test_unreadable_pdf_tile(env):
+    # pages = 0 is how the worker marks a PDF it could not open
+    insert_shot(env.conn, path="broken.pdf", taken_at=9000, lines=[], kind="pdf", pages=0, width=0, height=0)
+    insert_shot(env.conn, path="scan.pdf", taken_at=9001, lines=[], kind="pdf", pages=3, width=0, height=0)
+    text = env.client.get("/").text
+    assert "Can&#39;t be read" in text or "Can't be read" in text
+    assert "3 pages" in text
+
