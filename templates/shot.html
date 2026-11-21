@@ -14,9 +14,35 @@
     </div>
     <div class="side-actions">
       <button class="side-btn" type="button" data-rename>{{ icon('pencil', 'i-sm') }}Rename</button>
-      <a class="side-btn" href="/file/{{ shot.id }}">{{ icon('image', 'i-sm') }}Original</a>
+      <a class="side-btn" href="/file/{{ shot.id }}">{{ icon('download' if shot.kind == 'pdf' else ('file-text' if shot.kind == 'text' else 'image'), 'i-sm') }}{{ 'Download PDF' if shot.kind == 'pdf' else ('Plain text' if shot.kind == 'text' else 'Original') }}</a>
     </div>
   </aside>
+  {% if shot.kind == 'text' %}
+  <div class="stage-text">
+    {% if text_lines %}
+    <button class="icon-btn copy" type="button" data-copy aria-label="Copy text" data-tip="Copy text">{{ icon('copy', 'i-copy') }}{{ icon('check', 'i-done') }}</button>
+    <pre>{% for line in text_lines %}{% if not loop.first %}{{ '\n' }}{% endif %}{% if line.match %}<mark>{{ line.text }}</mark>{% else %}{{ line.text }}{% endif %}{% endfor %}</pre>
+    {% else %}
+    <p class="empty">No text found</p>
+    {% endif %}
+  </div>
+  {% elif shot.kind == 'pdf' %}
+  <div class="stage">
+    <div class="tile-pdf">
+      {{ icon('file-text') }}
+      <b>{{ shot.filename }}</b>
+      <span>{% if shot.pages %}{{ shot.pages }} {{ 'page' if shot.pages == 1 else 'pages' }}{% else %}Can't be read{% endif %}</span>
+    </div>
+  </div>
+  <aside class="text">
+    {% if all_lines %}
+    <button class="icon-btn copy" type="button" data-copy aria-label="Copy text" data-tip="Copy text">{{ icon('copy', 'i-copy') }}{{ icon('check', 'i-done') }}</button>
+    <details open><summary>Text</summary><pre>{{ all_lines|join('\n') }}</pre></details>
+    {% elif shot.pages %}
+    <p class="empty">No text found</p>
+    {% endif %}
+  </aside>
+  {% else %}
   <div class="stage{% if shot.height > shot.width * 3 %} tall{% endif %}">
     {% if shot.width == 0 %}
     <p class="empty">{{ shot.filename }}</p>
@@ -35,5 +61,6 @@
     <details open><summary>Text</summary><pre>{{ all_lines|join('\n') }}</pre></details>
     {% endif %}
   </aside>
+  {% endif %}
 </main>
 {% endblock %}

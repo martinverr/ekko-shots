@@ -1,5 +1,6 @@
 """Tests for shots web interface and security."""
 
+import hashlib
 import importlib
 from pathlib import Path
 import time
@@ -686,4 +687,345 @@ def test_title_cleaning_keeps_words_apart_and_emoji_whole(env):
         resp = env.client.post(f"/title/{env.id1}", json={"title": given}, headers=headers)
         assert resp.status_code == 200
         assert resp.json()["title"] == stored
+
+
+def test_delete_restore_and_trash_visibility(env):
+    r_del = env.client.post("/delete", json={"ids": [env.id1]}, headers=SAME_ORIGIN)
+    assert r_del.status_code == 200
+    data = r_del.json()
+    assert len(data["batch"]) == 32
+    assert data["deleted"] == [env.id1]
+
+    # file and thumbnail remain on disk
+    assert (env.originals_dir / "shot1.png").is_file()
+    assert (env.thumbs_dir / f"{env.id1}.webp").is_file()
+
+    # hidden from main grid, search, and normal viewer
+    assert f"/s/{env.id1}" not in env.client.get("/").text
+    assert f"/s/{env.id1}" not in env.client.get("/?q=invoice").text
+    assert env.client.get(f"/s/{env.id1}").status_code == 404
+
+    # still served in trash view, /file, and /thumb
+    r_trash = env.client.get("/?in=trash")
+    assert r_trash.status_code == 200
+    assert f"/s/{env.id1}?in=trash" in r_trash.text
+    assert f"/s/{env.id2}" not in r_trash.text
+
+    r_viewer = env.client.get(f"/s/{env.id1}?in=trash")
+    assert r_viewer.status_code == 200
+    assert 'href="/?in=trash"' in r_viewer.text
+
+    r_file = env.client.get(f"/file/{env.id1}")
+    assert r_file.status_code == 200
+    assert r_file.content == b"image1-bytes"
+
+    r_thumb = env.client.get(f"/thumb/{env.id1}")
+    assert r_thumb.status_code == 200
+    assert r_thumb.content == b"thumb1-bytes"
+
+    # restore by ids brings it back with the same id
+    r_rest_ids = env.client.post("/restore", json={"ids": [env.id1]}, headers=SAME_ORIGIN)
+    assert r_rest_ids.status_code == 200
+    assert r_rest_ids.json() == {"restored": 1}
+    assert f"/s/{env.id1}" in env.client.get("/").text
+    assert env.client.get(f"/s/{env.id1}").status_code == 200
+
+    # delete again and restore by batch
+    batch2 = env.client.post("/delete", json={"ids": [env.id1]}, headers=SAME_ORIGIN).json()["batch"]
+    assert env.client.get(f"/s/{env.id1}").status_code == 404
+    r_rest_batch = env.client.post("/restore", json={"batch": batch2}, headers=SAME_ORIGIN)
+    assert r_rest_batch.status_code == 200
+    assert r_rest_batch.json() == {"restored": 1}
+    assert f"/s/{env.id1}" in env.client.get("/").text
+
+
+def test_purge_and_restore_purged_404(env):
+    payload = b"purge-me-bytes"
+    sha = hashlib.sha256(payload).hexdigest()
+    (env.originals_dir / "purge.png").write_bytes(payload)
+    id_p = insert_shot(env.conn, path="purge.png", taken_at=9100, lines=[], sha256=sha)
+    (env.thumbs_dir / f"{id_p}.webp").write_bytes(b"purge-thumb")
+
+    batch = env.client.post("/delete", json={"ids": [id_p]}, headers=SAME_ORIGIN).json()["batch"]
+
+    # purging a visible (non-trashed) item returns 404
+    assert env.client.post("/purge", json={"ids": [env.id2]}, headers=SAME_ORIGIN).status_code == 404
+
+    r_purge = env.client.post("/purge", json={"ids": [id_p]}, headers=SAME_ORIGIN)
+    assert r_purge.status_code == 200
+    assert r_purge.json() == {"purged": 1}
+    assert not (env.originals_dir / "purge.png").exists()
+
+    # tombstone remains with purged_at set, and routes answer 404
+    sconn = db.connect(str(env.state_dir / "state.sqlite3"), readonly=True)
+    try:
+        row = sconn.execute("SELECT purged_at FROM deleted WHERE sha256 = ?", (sha,)).fetchone()
+    finally:
+        sconn.close()
+    assert row is not None and row["purged_at"] is not None
+    assert env.client.get(f"/s/{id_p}?in=trash").status_code == 404
+    assert env.client.get(f"/file/{id_p}").status_code == 404
+    assert env.client.get(f"/thumb/{id_p}").status_code == 404
+
+    # restoring a purged item by ids or batch returns 404
+    r_ids = env.client.post("/restore", json={"ids": [id_p]}, headers=SAME_ORIGIN)
+    assert r_ids.status_code == 404
+    assert r_ids.text == "Nothing to restore"
+    r_batch = env.client.post("/restore", json={"batch": batch}, headers=SAME_ORIGIN)
+    assert r_batch.status_code == 404
+    assert r_batch.text == "Nothing to restore"
+    assert env.client.post("/purge", json={"ids": [id_p]}, headers=SAME_ORIGIN).status_code == 404
+
+
+def test_sweep_retention_copies_bytes_and_outside_originals(env):
+    import web
+
+    payload = b"sweep-item-bytes"
+    sha = hashlib.sha256(payload).hexdigest()
+    (env.originals_dir / "keep.png").write_bytes(payload)
+    id_keep = insert_shot(env.conn, path="keep.png", taken_at=9200, lines=[], sha256=sha)
+    env.client.post("/delete", json={"ids": [id_keep]}, headers=SAME_ORIGIN)
+
+    sconn = db.connect(str(env.state_dir / "state.sqlite3"), readonly=True)
+    try:
+        deleted_at = sconn.execute("SELECT deleted_at FROM deleted WHERE sha256 = ?", (sha,)).fetchone()["deleted_at"]
+    finally:
+        sconn.close()
+
+    # before 30 days keeps the file and purged_at stays NULL
+    web.sweep(now=deleted_at + web.TRASH_SECONDS - 1)
+    assert (env.originals_dir / "keep.png").is_file()
+
+    # synced-back copy at another path is removed at once, original stays
+    (env.originals_dir / "dup.png").write_bytes(payload)
+    insert_shot(env.conn, path="dup.png", taken_at=9201, lines=[], sha256=sha)
+    web.sweep(now=deleted_at + 10)
+    assert not (env.originals_dir / "dup.png").exists()
+    assert (env.originals_dir / "keep.png").is_file()
+
+    # after 30 days removes the trashed file and sets purged_at
+    web.sweep(now=deleted_at + web.TRASH_SECONDS)
+    assert not (env.originals_dir / "keep.png").exists()
+    sconn = db.connect(str(env.state_dir / "state.sqlite3"), readonly=True)
+    try:
+        purged_at = sconn.execute("SELECT purged_at FROM deleted WHERE sha256 = ?", (sha,)).fetchone()["purged_at"]
+    finally:
+        sconn.close()
+    assert purged_at is not None
+
+    # any copy after the purge is removed at once
+    (env.originals_dir / "dup2.png").write_bytes(payload)
+    insert_shot(env.conn, path="dup2.png", taken_at=9202, lines=[], sha256=sha)
+    web.sweep(now=deleted_at + web.TRASH_SECONDS + 5)
+    assert not (env.originals_dir / "dup2.png").exists()
+
+    # changed bytes on disk are kept
+    changed_orig = b"original-bytes"
+    sha_changed = hashlib.sha256(changed_orig).hexdigest()
+    (env.originals_dir / "changed.png").write_bytes(changed_orig)
+    id_changed = insert_shot(env.conn, path="changed.png", taken_at=9203, lines=[], sha256=sha_changed)
+    env.client.post("/delete", json={"ids": [id_changed]}, headers=SAME_ORIGIN)
+    (env.originals_dir / "changed.png").write_bytes(b"replaced-bytes")
+    web.sweep(now=int(time.time()) + web.TRASH_SECONDS + 10)
+    assert (env.originals_dir / "changed.png").is_file()
+
+    # path outside originals is never unlinked
+    outside_bytes = b"outside-secret"
+    outside_sha = hashlib.sha256(outside_bytes).hexdigest()
+    outside_file = env.originals_dir.parent / "outside.png"
+    outside_file.write_bytes(outside_bytes)
+    with db.write(env.conn):
+        env.conn.execute("UPDATE shots SET sha256 = ? WHERE id = ?", (outside_sha, env.id_outside))
+    env.client.post("/delete", json={"ids": [env.id_outside]}, headers=SAME_ORIGIN)
+    web.sweep(now=int(time.time()) + web.TRASH_SECONDS + 10)
+    assert outside_file.is_file()
+    assert web.remove_file("../outside.png", outside_sha) is False
+
+
+def test_sweep_loop_logs_and_continues(monkeypatch, caplog):
+    import threading
+    import web
+
+    stop = threading.Event()
+    calls = 0
+
+    def fake_sweep():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("boom")
+        stop.set()
+
+    monkeypatch.setattr(web, "sweep", fake_sweep)
+    monkeypatch.setattr(stop, "wait", lambda timeout: False)
+
+    with caplog.at_level("ERROR"):
+        web._sweep_loop(stop)
+
+    assert calls == 2
+    assert "boom" in caplog.text
+
+
+def test_upload_restores_trashed_and_clears_purged(env):
+    sha = hashlib.sha256(PNG).hexdigest()
+    (env.originals_dir / "kept.png").write_bytes(PNG)
+    id_png = insert_shot(env.conn, path="kept.png", taken_at=9300, lines=[], sha256=sha)
+
+    env.client.post("/delete", json={"ids": [id_png]}, headers=SAME_ORIGIN)
+    assert env.client.get(f"/s/{id_png}").status_code == 404
+
+    # uploading trashed bytes restores the original and stores nothing
+    r_restore = env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": "new.png"})
+    assert r_restore.status_code == 200
+    assert r_restore.json() == {"name": "kept.png", "path": "kept.png", "kind": "image", "restored": True}
+    assert not (env.originals_dir / "uploads").exists()
+    assert env.client.get(f"/s/{id_png}").status_code == 200
+
+    # purge, then upload the same bytes again: stores a new file and clears the tombstone
+    env.client.post("/delete", json={"ids": [id_png]}, headers=SAME_ORIGIN)
+    assert env.client.post("/purge", json={"ids": [id_png]}, headers=SAME_ORIGIN).status_code == 200
+    r_new = env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": "revived.png"})
+    assert r_new.status_code == 201
+    assert (env.originals_dir / "uploads" / "revived.png").read_bytes() == PNG
+
+    sconn = db.connect(str(env.state_dir / "state.sqlite3"), readonly=True)
+    try:
+        row = sconn.execute("SELECT 1 FROM deleted WHERE sha256 = ?", (sha,)).fetchone()
+    finally:
+        sconn.close()
+    assert row is None
+
+
+def test_kind_filter_and_file_responses_by_kind(env):
+    (env.originals_dir / "notes.md").write_bytes(b"# Title\nbody")
+    id_md = insert_shot(env.conn, path="notes.md", taken_at=9400, lines=["# Title", "body"], width=0, height=0, kind="text")
+    (env.originals_dir / "doc.pdf").write_bytes(b"%PDF-1.4\n")
+    id_pdf = insert_shot(env.conn, path="doc.pdf", taken_at=9401, lines=["pdf text"], width=0, height=0, kind="pdf", pages=2)
+    # bogus thumbnail on disk for non-image must still 404
+    (env.thumbs_dir / f"{id_pdf}.webp").write_bytes(b"fake")
+
+    r_pdf_grid = env.client.get("/?kind=pdf")
+    assert r_pdf_grid.status_code == 200
+    assert f"/s/{id_pdf}?kind=pdf" in r_pdf_grid.text
+    assert f"/s/{id_md}" not in r_pdf_grid.text
+    assert f"/s/{env.id1}" not in r_pdf_grid.text
+
+    # unknown kind is ignored
+    r_bogus = env.client.get("/?kind=exe")
+    assert r_bogus.status_code == 200
+    assert f"/s/{env.id1}" in r_bogus.text
+    assert f"/s/{id_pdf}" in r_bogus.text
+
+    # PDF /file is application/pdf + attachment; .md is text/plain
+    r_pdf_file = env.client.get(f"/file/{id_pdf}")
+    assert r_pdf_file.status_code == 200
+    assert r_pdf_file.headers["content-type"] == "application/pdf"
+    assert r_pdf_file.headers["content-disposition"] == "attachment; filename*=UTF-8''doc.pdf"
+    assert_security_headers(r_pdf_file)
+
+    r_md_file = env.client.get(f"/file/{id_md}")
+    assert r_md_file.status_code == 200
+    assert r_md_file.headers["content-type"] == "text/plain; charset=utf-8"
+    assert "content-disposition" not in r_md_file.headers
+    assert_security_headers(r_md_file)
+
+    assert env.client.get(f"/thumb/{id_pdf}").status_code == 404
+    assert env.client.get(f"/thumb/{id_md}").status_code == 404
+
+
+def test_trash_endpoints_security_and_validation(env, monkeypatch):
+    for endpoint, body in (
+        ("/delete", {"ids": [env.id1]}),
+        ("/restore", {"ids": [env.id1]}),
+        ("/purge", {"ids": [env.id1]}),
+    ):
+        for headers in ({}, {"origin": "https://evil.example"}):
+            assert env.client.post(endpoint, json=body, headers=headers).status_code == 403
+        assert env.client.post(endpoint, data={"ids": "1"}, headers=SAME_ORIGIN).status_code == 415
+        assert env.client.post(endpoint, json={"ids": list(range(1, 202))}, headers=SAME_ORIGIN).status_code == 422
+        assert env.client.post(endpoint, json={"ids": []}, headers=SAME_ORIGIN).status_code == 422
+
+    # restore requires exactly one of ids or batch
+    assert env.client.post("/restore", json={}, headers=SAME_ORIGIN).status_code == 422
+    assert env.client.post("/restore", json={"ids": [1], "batch": "a" * 32}, headers=SAME_ORIGIN).status_code == 422
+    assert env.client.post("/restore", json={"batch": "invalid"}, headers=SAME_ORIGIN).status_code == 422
+
+    # unhashed row -> 503
+    id_unhashed = insert_shot(env.conn, path="unhashed2.png", taken_at=9501, lines=[], sha256="")
+    r_unhashed = env.client.post("/delete", json={"ids": [id_unhashed]}, headers=SAME_ORIGIN)
+    assert r_unhashed.status_code == 503
+
+    # Access enforced
+    monkeypatch.delenv("SHOTS_AUTH", raising=False)
+    monkeypatch.setenv("ACCESS_TEAM", "team")
+    monkeypatch.setenv("ACCESS_AUD", "aud-1")
+    monkeypatch.setenv("ACCESS_EMAILS", "me@example.com")
+    import access
+    importlib.reload(access)
+    signing = SimpleNamespace(key=KEY.public_key())
+    monkeypatch.setattr(access, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
+    import web
+    importlib.reload(web)
+    client = TestClient(web.app, raise_server_exceptions=False)
+
+    assert client.post("/delete", json={"ids": [env.id1]}, headers=SAME_ORIGIN).status_code == 403
+    good = SAME_ORIGIN | {"cf-access-jwt-assertion": make_token()}
+    batch = client.post("/delete", json={"ids": [env.id1]}, headers=good).json()["batch"]
+    assert client.post("/restore", json={"batch": batch}, headers=SAME_ORIGIN).status_code == 403
+    assert client.post("/purge", json={"ids": [env.id1]}, headers=SAME_ORIGIN).status_code == 403
+    assert client.post("/restore", json={"batch": batch}, headers=good).status_code == 200
+
+
+def test_viewer_by_kind(env):
+    id_txt = insert_shot(
+        env.conn,
+        path="note.txt",
+        taken_at=9600,
+        lines=["first line", "invoice match line", "last line"],
+        width=0,
+        height=0,
+        kind="text",
+    )
+    r_txt = env.client.get(f"/s/{id_txt}?q=invoice")
+    assert r_txt.status_code == 200
+    assert 'class="stage-text"' in r_txt.text
+    assert "<mark>invoice match line</mark>" in r_txt.text
+    assert "<mark>first line</mark>" not in r_txt.text
+    assert 'aria-label="Copy text"' in r_txt.text
+    assert '<aside class="text"' not in r_txt.text
+    assert "Plain text</a>" in r_txt.text
+    assert "style=" not in r_txt.text
+
+    id_pdf = insert_shot(
+        env.conn,
+        path="report.pdf",
+        taken_at=9601,
+        lines=["page one text"],
+        width=0,
+        height=0,
+        kind="pdf",
+        pages=3,
+    )
+    r_pdf = env.client.get(f"/s/{id_pdf}")
+    assert r_pdf.status_code == 200
+    assert "Download PDF</a>" in r_pdf.text
+    assert '<div class="tile-pdf">' in r_pdf.text
+    assert "<span>3 pages</span>" in r_pdf.text
+    assert '<aside class="text">' in r_pdf.text
+    assert "<details open><summary>Text</summary><pre>page one text</pre></details>" in r_pdf.text
+    assert "style=" not in r_pdf.text
+
+    id_bad_pdf = insert_shot(env.conn, path="bad.pdf", taken_at=9602, lines=[], width=0, height=0, kind="pdf", pages=0)
+    r_home = env.client.get("/")
+    assert "Can&#39;t be read" in r_home.text or "Can't be read" in r_home.text
+    r_bad = env.client.get(f"/s/{id_bad_pdf}")
+    assert r_bad.status_code == 200
+    assert "Can&#39;t be read" in r_bad.text or "Can't be read" in r_bad.text
+    assert "<details" not in r_bad.text
+
+    id_scan = insert_shot(env.conn, path="scan.pdf", taken_at=9603, lines=[], width=0, height=0, kind="pdf", pages=2)
+    r_scan = env.client.get(f"/s/{id_scan}")
+    assert r_scan.status_code == 200
+    assert "<span>2 pages</span>" in r_scan.text
+    assert "No text found" in r_scan.text
 

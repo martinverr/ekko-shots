@@ -681,6 +681,51 @@ svg.shot rect {
   position: relative;
 }
 
+.stage-text {
+  position: relative;
+  width: 100%;
+  max-width: 72ch;
+}
+
+.stage-text pre {
+  font-size: 15px;
+  padding-right: 48px;
+}
+
+mark {
+  background: var(--accent-soft);
+  color: inherit;
+  border-radius: var(--r-sm);
+  padding: 0 2px;
+}
+
+.stage .tile-pdf {
+  aspect-ratio: 9 / 16;
+  width: 560px;
+  max-width: 100%;
+  height: auto;
+  padding: var(--s6);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
+  gap: var(--s2);
+  word-break: break-word;
+}
+
+.stage .tile-pdf .i {
+  width: 48px;
+  height: 48px;
+}
+
+.stage .tile-pdf b {
+  font-size: var(--text-base);
+}
+
+.stage .tile-pdf span {
+  font-size: var(--text-sm);
+}
+
 details summary {
   padding: 13px 48px 13px 0;
   cursor: pointer;
@@ -910,6 +955,21 @@ pre {
   .stage {
     flex: 0 1 auto;
     min-width: 0;
+  }
+
+  .stage .tile-pdf {
+    width: min(560px, calc((100dvh - 48px) * 9 / 16));
+    max-width: 100%;
+  }
+
+  .stage-text {
+    flex: 0 1 72ch;
+    min-width: 0;
+  }
+
+  .stage-text pre {
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
   }
 
   svg.shot {

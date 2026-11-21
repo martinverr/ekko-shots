@@ -8,6 +8,13 @@ PAGE = 60
 
 # not deleted at all: the main grid, search, titles, status
 VISIBLE = "s.sha256 NOT IN (SELECT sha256 FROM st.deleted)"
+# the trashed original itself, not a synced-back copy at another path
+IN_TRASH = (
+    "EXISTS (SELECT 1 FROM st.deleted d WHERE d.sha256 = s.sha256 "
+    "AND d.path = s.path AND d.purged_at IS NULL)"
+)
+# what /file and /thumb may serve
+SERVABLE = f"({VISIBLE} OR {IN_TRASH})"
 
 
 def terms(query: str) -> list[str]:
@@ -20,7 +27,14 @@ def _escape_like(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _search_pass(conn: sqlite3.Connection, column: str, pairs: list[tuple[str, str]]) -> list[int]:
+def _search_pass(
+    conn: sqlite3.Connection,
+    column: str,
+    pairs: list[tuple[str, str]],
+    scope: str,
+    order: str,
+    scope_params: tuple = (),
+) -> list[int]:
     """Return ordered matching shot IDs for the given column and (text, title) term pairs."""
     if not pairs:
         return []
@@ -45,32 +59,49 @@ def _search_pass(conn: sqlite3.Connection, column: str, pairs: list[tuple[str, s
     sql = f"""
     SELECT s.id
     FROM shots s
-    WHERE {VISIBLE} AND {' AND '.join(conditions)}
-    ORDER BY s.taken_at DESC, s.id DESC
+    WHERE {scope} AND {' AND '.join(conditions)}
+    ORDER BY {order}
     """
-    return [row[0] for row in conn.execute(sql, params).fetchall()]
+    return [row[0] for row in conn.execute(sql, list(scope_params) + params).fetchall()]
 
 
 # pages by loading every matching id, fine for tens of thousands of shots
-def find(conn: sqlite3.Connection, query: str, page: int = 1) -> tuple[list[sqlite3.Row], bool]:
-    """Find shots matching query for the given page, and whether more pages exist."""
+def find(
+    conn: sqlite3.Connection,
+    query: str,
+    page: int = 1,
+    kind: str | None = None,
+    trash: bool = False,
+) -> tuple[list[sqlite3.Row], bool]:
+    """Find shots matching query for the given page, kind filter, and trash flag."""
     if page < 1:
         page = 1
+    scope = IN_TRASH if trash else VISIBLE
+    scope_params: tuple = ()
+    if kind:
+        scope = f"{scope} AND s.kind = ?"
+        scope_params = (kind,)
+    order = (
+        "(SELECT deleted_at FROM st.deleted d WHERE d.sha256 = s.sha256) DESC, s.id DESC"
+        if trash
+        else "s.taken_at DESC, s.id DESC"
+    )
+
     raw_terms = terms(query)
     if not raw_terms:
         ids = [
             row[0]
-            for row in conn.execute(f"SELECT s.id FROM shots s WHERE {VISIBLE} ORDER BY s.taken_at DESC, s.id DESC")
+            for row in conn.execute(f"SELECT s.id FROM shots s WHERE {scope} ORDER BY {order}", scope_params)
         ]
     else:
         exact_pairs = [(fold(t), fold(t)) for t in raw_terms if fold(t)]
         if not exact_pairs:
             return [], False
-        exact_ids = _search_pass(conn, "folded", exact_pairs)
+        exact_ids = _search_pass(conn, "folded", exact_pairs, scope, order, scope_params)
         # <= so a page the exact pass fills to the brim still learns whether a next one exists
         if len(exact_ids) <= page * PAGE:
             loose_pairs = [(loose(t), fold(t)) for t in raw_terms if fold(t) and loose(t)]
-            loose_ids = _search_pass(conn, "loose", loose_pairs)
+            loose_ids = _search_pass(conn, "loose", loose_pairs, scope, order, scope_params)
             seen = set(exact_ids)
             ids = exact_ids + [i for i in loose_ids if i not in seen]
         else:
@@ -83,17 +114,31 @@ def find(conn: sqlite3.Connection, query: str, page: int = 1) -> tuple[list[sqli
         return [], has_more
 
     placeholders = ",".join("?" * len(page_ids))
+    extra_cols = ", d.deleted_at" if trash else ""
+    trash_join = "JOIN st.deleted d ON d.sha256 = s.sha256 AND d.path = s.path AND d.purged_at IS NULL" if trash else ""
     rows = conn.execute(
         f"""
-        SELECT s.id, s.path, s.taken_at, s.width, s.height, s.kind, s.pages, t.title
+        SELECT s.id, s.path, s.taken_at, s.width, s.height, s.kind, s.pages, t.title{extra_cols}
         FROM shots s
         LEFT JOIN st.titles t ON t.sha256 = s.sha256
+        {trash_join}
         WHERE s.id IN ({placeholders})
         """,
         page_ids,
     ).fetchall()
     by_id = {row["id"]: row for row in rows}
     return [by_id[i] for i in page_ids if i in by_id], has_more
+
+
+def kind_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Return visible item counts per kind and the number of items in the trash."""
+    counts = {"all": 0, "image": 0, "text": 0, "pdf": 0, "trash": 0}
+    for row in conn.execute(f"SELECT s.kind, COUNT(*) AS n FROM shots s WHERE {VISIBLE} GROUP BY s.kind"):
+        if row["kind"] in counts:
+            counts[row["kind"]] = row["n"]
+        counts["all"] += row["n"]
+    counts["trash"] = conn.execute(f"SELECT COUNT(*) FROM shots s WHERE {IN_TRASH}").fetchone()[0]
+    return counts
 
 
 def matching_lines(conn: sqlite3.Connection, shot_id: int, query: str) -> list[sqlite3.Row]:
