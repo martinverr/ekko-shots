@@ -1,4 +1,6 @@
-// viewer interactions: copy text, plus Esc and empty-area click to close
+// viewer interactions: copy text, inline rename, plus Esc and empty-area click to close
+import { announce } from "./lib.js";
+import { editTitle } from "./rename.js";
 
 export function initViewer(root, { close }) {
   const copyBtn = root.querySelector("[data-copy]");
@@ -9,11 +11,27 @@ export function initViewer(root, { close }) {
       try {
         await navigator.clipboard.writeText(text);
         copyBtn.classList.add("is-done");
+        announce("Copied");
         clearTimeout(timer);
         timer = setTimeout(() => copyBtn.classList.remove("is-done"), 1500);
       } catch {
-        // announce("Copy failed") lands with lib.js in task 5
+        announce("Copy failed");
       }
+    });
+  }
+
+  const renameBtn = root.querySelector("[data-rename]");
+  const titleEl = root.querySelector("#title");
+  const whenEl = root.querySelector(".when");
+  if (renameBtn && titleEl) {
+    renameBtn.addEventListener("click", () => {
+      editTitle(titleEl, {
+        id: root.dataset.id,
+        button: renameBtn,
+        onSave: (data) => {
+          if (whenEl) whenEl.hidden = !data.title;
+        },
+      });
     });
   }
 
@@ -27,7 +45,8 @@ export function initViewer(root, { close }) {
 
   let downOnEmpty = false;
   area.addEventListener("pointerdown", (e) => {
-    downOnEmpty = e.button === 0 && isEmpty(e.target);
+    // let an open title input blur and save before allowing empty-area close
+    downOnEmpty = e.button === 0 && isEmpty(e.target) && !root.querySelector(".title-input");
   });
   area.addEventListener("click", (e) => {
     if (downOnEmpty && isEmpty(e.target)) close();

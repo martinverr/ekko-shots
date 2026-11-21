@@ -3,6 +3,7 @@
 {% block head %}
 <script src="/static/upload.js" defer></script>
 <script type="module" src="/static/js/theme.js"></script>
+<script type="module" src="/static/js/grid.js"></script>
 {% endblock %}
 {% block content %}
 {% set theme = request.cookies.get('theme') %}
@@ -47,7 +48,10 @@
               {% endif %}
             </span>
           </a>
-          <p class="caption" id="cap-{{ shot.id }}" data-fallback="{{ shot.fallback }}">{{ shot.caption }}</p>
+          <p class="caption" data-title="{{ shot.title }}" id="cap-{{ shot.id }}" data-fallback="{{ shot.fallback }}">{{ shot.caption }}</p>
+          <div class="cell-actions">
+            <button class="cell-btn" type="button" data-rename aria-label="Rename" aria-describedby="cap-{{ shot.id }}" data-tip="Rename"><span>{{ icon('pencil', 'i-sm') }}</span></button>
+          </div>
         </div>
       {% endfor %}
     </div>

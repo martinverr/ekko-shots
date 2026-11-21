@@ -8,11 +8,12 @@
   <a class="icon-btn close" href="{{ back_url }}" aria-label="Close" data-tip="Close">{{ icon('x') }}</a>
   <aside class="side">
     <div class="side-head">
-      <h1 class="shot-title" id="title" data-fallback="{{ shot.formatted_time }}">{{ shot.title or shot.formatted_time }}</h1>
+      <h1 class="shot-title" id="title" data-title="{{ shot.title }}" data-fallback="{{ shot.formatted_time }}">{{ shot.title or shot.formatted_time }}</h1>
       <p class="when"{% if not shot.title %} hidden{% endif %}>{{ shot.formatted_time }}</p>
       <p class="file-name">{{ shot.filename }}</p>
     </div>
     <div class="side-actions">
+      <button class="side-btn" type="button" data-rename>{{ icon('pencil', 'i-sm') }}Rename</button>
       <a class="side-btn" href="/file/{{ shot.id }}">{{ icon('image', 'i-sm') }}Original</a>
     </div>
   </aside>

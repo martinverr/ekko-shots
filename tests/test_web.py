@@ -36,6 +36,12 @@ def env(tmp_path, monkeypatch):
     thumbs_dir.mkdir()
     originals_dir = tmp_path / "originals"
     originals_dir.mkdir()
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+
+    state_conn = db.connect(str(state_dir / "state.sqlite3"))
+    db.migrate(state_conn, db.STATE_MIGRATIONS)
+    state_conn.close()
 
     conn = db.connect(str(index_dir / "shots.sqlite3"))
     db.migrate(conn)
@@ -86,6 +92,7 @@ def env(tmp_path, monkeypatch):
 
     monkeypatch.setenv("SHOTS_INDEX", str(index_dir))
     monkeypatch.setenv("SHOTS_ORIGINALS", str(originals_dir))
+    monkeypatch.setenv("SHOTS_STATE", str(state_dir))
     monkeypatch.setenv("SHOTS_AUTH", "off")
 
     import access
@@ -100,6 +107,7 @@ def env(tmp_path, monkeypatch):
         index_dir=index_dir,
         originals_dir=originals_dir,
         thumbs_dir=thumbs_dir,
+        state_dir=state_dir,
         id1=id1,
         id2=id2,
         id3=id3,
@@ -285,6 +293,13 @@ def test_viewer_script_served(env):
     assert resp.status_code == 200
     assert resp.headers["cache-control"] == "private, no-cache"
     assert "navigator.clipboard.writeText" in resp.text
+    assert 'announce("Copied")' in resp.text
+    assert 'announce("Copy failed")' in resp.text
+
+    for path in ("/static/js/lib.js", "/static/js/toast.js", "/static/js/rename.js", "/static/js/grid.js"):
+        r = env.client.get(path)
+        assert r.status_code == 200
+        assert r.headers["cache-control"] == "private, no-cache"
 
 
 def test_security_headers_and_no_store(env):
@@ -339,7 +354,10 @@ def test_auth_on_enforces_tokens(env, monkeypatch):
 def test_missing_database_gives_503(tmp_path, monkeypatch):
     empty_index = tmp_path / "empty_index"
     empty_index.mkdir()
+    empty_state = tmp_path / "empty_state"
+    empty_state.mkdir()
     monkeypatch.setenv("SHOTS_INDEX", str(empty_index))
+    monkeypatch.setenv("SHOTS_STATE", str(empty_state))
     monkeypatch.setenv("SHOTS_AUTH", "off")
 
     import access
@@ -353,6 +371,14 @@ def test_missing_database_gives_503(tmp_path, monkeypatch):
     assert resp.text == "The index is not ready yet"
     assert resp.headers["cache-control"] == "no-store"
     assert_security_headers(resp)
+
+    # index exists, state file missing still gives 503
+    idx_conn = db.connect(str(empty_index / "shots.sqlite3"))
+    db.migrate(idx_conn)
+    idx_conn.close()
+    resp2 = client.get("/")
+    assert resp2.status_code == 503
+    assert resp2.text == "The index is not ready yet"
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"pixels"
@@ -527,4 +553,129 @@ def test_unreadable_pdf_tile(env):
     text = env.client.get("/").text
     assert "Can&#39;t be read" in text or "Can't be read" in text
     assert "3 pages" in text
+
+
+def test_title_set_change_clear_and_viewer(env):
+    # set title
+    r1 = env.client.post(f"/title/{env.id1}", json={"title": "  My   Receipt  "}, headers=SAME_ORIGIN)
+    assert r1.status_code == 200
+    assert r1.json() == {"title": "My Receipt", "caption": "My Receipt"}
+
+    home = env.client.get("/")
+    assert home.status_code == 200
+    assert f'data-title="My Receipt" id="cap-{env.id1}"' in home.text
+    assert ">My Receipt</p>" in home.text
+    assert 'data-rename aria-label="Rename"' in home.text
+    assert '<div class="dock" id="dock" popover="manual">' in home.text
+    assert 'id="toast"' in home.text
+    assert 'id="announce"' in home.text
+    assert '<script type="module" src="/static/js/grid.js"></script>' in home.text
+    assert "style=" not in home.text
+
+    viewer = env.client.get(f"/s/{env.id1}")
+    assert viewer.status_code == 200
+    assert 'id="title" data-title="My Receipt"' in viewer.text
+    assert ">My Receipt</h1>" in viewer.text
+    assert '<p class="when">' in viewer.text
+    assert '<p class="when" hidden>' not in viewer.text
+    assert 'data-rename>' in viewer.text
+    assert "style=" not in viewer.text
+
+    # change title
+    r2 = env.client.post(f"/title/{env.id1}", json={"title": "Updated"}, headers=SAME_ORIGIN)
+    assert r2.status_code == 200
+    assert r2.json() == {"title": "Updated", "caption": "Updated"}
+
+    # clear title
+    r3 = env.client.post(f"/title/{env.id1}", json={"title": "   "}, headers=SAME_ORIGIN)
+    assert r3.status_code == 200
+    data3 = r3.json()
+    assert data3["title"] == ""
+    assert data3["caption"] != ""
+
+    viewer_cleared = env.client.get(f"/s/{env.id1}")
+    assert '<p class="when" hidden>' in viewer_cleared.text
+    home_cleared = env.client.get("/")
+    assert f'data-title="" id="cap-{env.id1}"' in home_cleared.text
+
+
+def test_title_validation_and_errors(env):
+    # over 120 chars -> 400
+    r_long = env.client.post(f"/title/{env.id1}", json={"title": "a" * 121}, headers=SAME_ORIGIN)
+    assert r_long.status_code == 400
+    assert r_long.text == "Title too long"
+
+    # exactly 120 chars after trimming -> 200
+    r_ok = env.client.post(f"/title/{env.id1}", json={"title": f" {'a' * 120} "}, headers=SAME_ORIGIN)
+    assert r_ok.status_code == 200
+
+    # control characters dropped
+    r_ctrl = env.client.post(f"/title/{env.id1}", json={"title": "hi\x00\x07\nthere"}, headers=SAME_ORIGIN)
+    assert r_ctrl.status_code == 200
+    assert r_ctrl.json() == {"title": "hithere", "caption": "hithere"}
+
+    # unknown id -> 404
+    assert env.client.post("/title/999999", json={"title": "x"}, headers=SAME_ORIGIN).status_code == 404
+
+    # unhashed row -> 503
+    id_unhashed = insert_shot(env.conn, path="unhashed.png", taken_at=9500, lines=[], sha256="")
+    r_unhashed = env.client.post(f"/title/{id_unhashed}", json={"title": "x"}, headers=SAME_ORIGIN)
+    assert r_unhashed.status_code == 503
+
+
+def test_title_security_origin_content_type_and_access(env, monkeypatch):
+    # cross-origin or missing origin -> 403
+    for headers in ({}, {"origin": "https://evil.example"}):
+        resp = env.client.post(f"/title/{env.id1}", json={"title": "x"}, headers=headers)
+        assert resp.status_code == 403
+
+    # form content type -> 415
+    r_form = env.client.post(
+        f"/title/{env.id1}",
+        data={"title": "x"},
+        headers=SAME_ORIGIN,
+    )
+    assert r_form.status_code == 415
+
+    # Access enforced
+    monkeypatch.delenv("SHOTS_AUTH", raising=False)
+    monkeypatch.setenv("ACCESS_TEAM", "team")
+    monkeypatch.setenv("ACCESS_AUD", "aud-1")
+    monkeypatch.setenv("ACCESS_EMAILS", "me@example.com")
+    import access
+    importlib.reload(access)
+    signing = SimpleNamespace(key=KEY.public_key())
+    monkeypatch.setattr(access, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
+    import web
+    importlib.reload(web)
+    client = TestClient(web.app, raise_server_exceptions=False)
+
+    assert client.post(f"/title/{env.id1}", json={"title": "x"}, headers=SAME_ORIGIN).status_code == 403
+    good = SAME_ORIGIN | {"cf-access-jwt-assertion": make_token()}
+    assert client.post(f"/title/{env.id1}", json={"title": "x"}, headers=good).status_code == 200
+
+
+def test_title_search_and_follows_content(env):
+    sha1 = env.conn.execute("SELECT sha256 FROM shots WHERE id = ?", (env.id1,)).fetchone()["sha256"]
+    id_dup = insert_shot(env.conn, path="dup.png", taken_at=9900, lines=[], sha256=sha1)
+
+    resp = env.client.post(f"/title/{env.id1}", json={"title": "March rent"}, headers=SAME_ORIGIN)
+    assert resp.status_code == 200
+
+    # ?q= finds by title on both shots sharing the sha256, and caption shows the title
+    q_resp = env.client.get("/?q=march")
+    assert q_resp.status_code == 200
+    assert f'data-title="March rent" id="cap-{env.id1}"' in q_resp.text
+    assert f'data-title="March rent" id="cap-{id_dup}"' in q_resp.text
+    assert f"/s/{env.id2}" not in q_resp.text
+
+    # mixed query: one term in title, one in text
+    mix_resp = env.client.get("/?q=march+invoice")
+    assert mix_resp.status_code == 200
+    assert f"/s/{env.id1}" in mix_resp.text
+    assert f"/s/{id_dup}" not in mix_resp.text
+
+    # viewer on duplicate id also shows the title
+    dup_viewer = env.client.get(f"/s/{id_dup}")
+    assert ">March rent</h1>" in dup_viewer.text
 

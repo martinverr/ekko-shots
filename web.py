@@ -1,27 +1,45 @@
 """FastAPI application for searching and viewing screenshots."""
 
+from contextlib import asynccontextmanager
 from datetime import datetime
 import os
 from pathlib import Path
 import re
 import secrets
 import sqlite3
+import unicodedata
 from urllib.parse import quote_plus, unquote, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 
 import access
 import db
 import search
+import text
 
 ORIGINALS = Path(os.environ.get("SHOTS_ORIGINALS", "/originals"))
 INDEX = Path(os.environ.get("SHOTS_INDEX", "/index"))
+STATE = Path(os.environ.get("SHOTS_STATE", "/state"))
 MAX_UPLOAD = 25 * 1024 * 1024
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Migrate the state database on startup."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    state_conn = db.connect(str(STATE / "state.sqlite3"))
+    try:
+        db.migrate(state_conn, db.STATE_MIGRATIONS)
+    finally:
+        state_conn.close()
+    yield
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 # mount static files before routes
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
@@ -97,9 +115,43 @@ def get_db():
     except sqlite3.OperationalError:
         raise HTTPException(status_code=503, detail="The index is not ready yet")
     try:
+        db.attach_state(conn, str(STATE / "state.sqlite3"))
+    except sqlite3.OperationalError:
+        conn.close()
+        raise HTTPException(status_code=503, detail="The index is not ready yet")
+    try:
         yield conn
     finally:
         conn.close()
+
+
+def require_json(request: Request) -> None:
+    """Reject non-JSON write requests so cross-site forms cannot reach them."""
+    ct = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if ct != "application/json":
+        raise HTTPException(status_code=415, detail="Unsupported Media Type")
+
+
+class TitleBody(BaseModel):
+    """JSON payload for setting or clearing an item title."""
+
+    title: str = Field(max_length=500)
+
+
+def shot_fallback(conn: sqlite3.Connection, row: sqlite3.Row, first_line: str | None = None) -> str:
+    """Default caption when a shot has no user title."""
+    kind = row["kind"]
+    if kind == "text":
+        if first_line is None:
+            first = conn.execute(
+                "SELECT text FROM lines WHERE shot_id = ? ORDER BY seq LIMIT 1",
+                (row["id"],),
+            ).fetchone()
+            first_line = first["text"] if first else ""
+        return first_line or Path(row["path"]).name
+    if kind == "pdf":
+        return Path(row["path"]).name
+    return f"{datetime.fromtimestamp(row['taken_at']):%-d %b, %H:%M}"
 
 
 @app.get("/health", response_class=PlainTextResponse)
@@ -153,14 +205,10 @@ def index(
                 fallback = format_date(row["taken_at"])
             href = f"/s/{row['id']}?q={quote_plus(q)}"
         else:
-            if kind == "text":
-                fallback = first_line or fn
-            elif kind == "pdf":
-                fallback = fn
-            else:
-                fallback = f"{dt:%-d %b, %H:%M}"
+            fallback = shot_fallback(conn, row, first_line)
             href = f"/s/{row['id']}"
 
+        title = row["title"] or ""
         items.append({
             "id": row["id"],
             "filename": fn,
@@ -171,7 +219,8 @@ def index(
             "height": h,
             "thumb_w": thumb_w,
             "thumb_h": thumb_h,
-            "caption": fallback,
+            "title": title,
+            "caption": title or fallback,
             "fallback": fallback,
             "href": href,
             "month": f"{dt:%B %Y}",
@@ -207,7 +256,12 @@ def view_shot(
 ):
     """View a single screenshot with highlighted query matches."""
     shot = conn.execute(
-        "SELECT id, path, taken_at, width, height FROM shots WHERE id = ?",
+        f"""
+        SELECT s.id, s.path, s.taken_at, s.width, s.height, t.title
+        FROM shots s
+        LEFT JOIN st.titles t ON t.sha256 = s.sha256
+        WHERE s.id = ? AND {search.VISIBLE}
+        """,
         (shot_id,),
     ).fetchone()
     if shot is None:
@@ -237,6 +291,7 @@ def view_shot(
         "filename": fn,
         "width": shot["width"],
         "height": shot["height"],
+        "title": shot["title"] or "",
         "formatted_time": format_datetime(shot["taken_at"]),
     }
 
@@ -256,7 +311,10 @@ def view_shot(
 @app.get("/file/{shot_id}")
 def get_file(shot_id: int, conn=Depends(get_db)):
     """Serve the original screenshot image file."""
-    row = conn.execute("SELECT path FROM shots WHERE id = ?", (shot_id,)).fetchone()
+    row = conn.execute(
+        f"SELECT s.path FROM shots s WHERE s.id = ? AND {search.VISIBLE}",
+        (shot_id,),
+    ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Not Found")
 
@@ -269,13 +327,52 @@ def get_file(shot_id: int, conn=Depends(get_db)):
 
 
 @app.get("/thumb/{shot_id}")
-def get_thumb(shot_id: int):
+def get_thumb(shot_id: int, conn=Depends(get_db)):
     """Serve the generated webp thumbnail."""
+    row = conn.execute(
+        f"SELECT 1 FROM shots s WHERE s.id = ? AND {search.VISIBLE}",
+        (shot_id,),
+    ).fetchone()
     thumb_path = INDEX / "thumbs" / f"{shot_id}.webp"
-    if not thumb_path.is_file():
+    if row is None or not thumb_path.is_file():
         raise HTTPException(status_code=404, detail="Not Found")
 
     return FileResponse(thumb_path, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.post("/title/{shot_id}", dependencies=[Depends(require_json)])
+def set_title(shot_id: int, body: TitleBody, conn=Depends(get_db)):
+    """Set, update, or clear a title stored against the item's content hash."""
+    clean = " ".join("".join(c for c in body.title if unicodedata.category(c)[0] != "C").split())
+    if len(clean) > 120:
+        raise HTTPException(status_code=400, detail="Title too long")
+
+    row = conn.execute(
+        f"SELECT s.id, s.path, s.taken_at, s.kind, s.sha256 FROM shots s WHERE s.id = ? AND {search.VISIBLE}",
+        (shot_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not row["sha256"]:
+        raise HTTPException(status_code=503, detail="Still indexing, try again in a minute")
+
+    state_conn = db.connect(str(STATE / "state.sqlite3"))
+    try:
+        with db.write(state_conn):
+            if not clean:
+                state_conn.execute("DELETE FROM titles WHERE sha256 = ?", (row["sha256"],))
+            else:
+                state_conn.execute(
+                    """
+                    INSERT INTO titles (sha256, title, folded) VALUES (?, ?, ?)
+                    ON CONFLICT(sha256) DO UPDATE SET title = excluded.title, folded = excluded.folded
+                    """,
+                    (row["sha256"], clean, text.fold(clean)),
+                )
+    finally:
+        state_conn.close()
+
+    return {"title": clean, "caption": clean or shot_fallback(conn, row)}
 
 
 @app.post("/upload", response_class=PlainTextResponse, status_code=201)

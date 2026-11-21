@@ -12,5 +12,13 @@
 <body>
 {% include "icons.svg" %}
 {% block content %}{% endblock %}
+<div class="dock" id="dock" popover="manual">
+  <div class="dock-slot">
+    {% block dock_slot %}{% endblock %}
+    <div class="toast float" id="toast" hidden><p class="toast-text"></p><button class="text-btn toast-action" type="button" hidden></button></div>
+  </div>
+  {% block dock_tray %}{% endblock %}
+</div>
+<p class="visually-hidden" id="announce" role="status" aria-atomic="true"></p>
 </body>
 </html>

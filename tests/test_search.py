@@ -1,7 +1,9 @@
 """Tests for search querying and matching lines."""
 
+from db import connect, write
 from search import find, matching_lines, terms
 from tests.conftest import insert_shot
+from text import fold
 
 
 def test_terms_blank_and_whitespace():
@@ -129,3 +131,62 @@ def test_matching_lines_exact_and_loose(conn):
 
     # blank query
     assert matching_lines(conn, shot_id, "") == []
+
+
+def _set_title(tmp_path, sha256: str, title: str) -> None:
+    sconn = connect(str(tmp_path / "state.sqlite3"))
+    try:
+        with write(sconn):
+            sconn.execute(
+                "INSERT OR REPLACE INTO titles (sha256, title, folded) VALUES (?, ?, ?)",
+                (sha256, title, fold(title)),
+            )
+    finally:
+        sconn.close()
+
+
+def test_search_by_title_and_mixed_terms(conn, tmp_path):
+    id1 = insert_shot(conn, "s1.png", 100, ["invoice total 100"], sha256="sha-1")
+    insert_shot(conn, "s2.png", 200, ["other receipt"], sha256="sha-2")
+    _set_title(tmp_path, "sha-1", "March rent")
+    _set_title(tmp_path, "sha-2", "April bills")
+
+    # finds by title alone (long and short terms)
+    res_long, _ = find(conn, "march")
+    assert [r["id"] for r in res_long] == [id1]
+    assert res_long[0]["title"] == "March rent"
+
+    res_short, _ = find(conn, "ma")
+    assert [r["id"] for r in res_short] == [id1]
+
+    # one term in title and one term in text finds
+    res_mix, _ = find(conn, "invoice march")
+    assert [r["id"] for r in res_mix] == [id1]
+
+    # term only in another shot's title does not match
+    res_cross, _ = find(conn, "invoice april")
+    assert res_cross == []
+
+
+def test_search_title_follows_sha256_and_visible_hides_deleted(conn, tmp_path):
+    id1 = insert_shot(conn, "orig.png", 100, ["alpha"], sha256="sha-shared")
+    id2 = insert_shot(conn, "copy.png", 200, ["beta"], sha256="sha-shared")
+    _set_title(tmp_path, "sha-shared", "Shared Title")
+
+    res, _ = find(conn, "shared")
+    assert [r["id"] for r in res] == [id2, id1]
+    assert all(r["title"] == "Shared Title" for r in res)
+
+    # deleting hides from search and browse
+    sconn = connect(str(tmp_path / "state.sqlite3"))
+    try:
+        with write(sconn):
+            sconn.execute(
+                "INSERT INTO deleted (sha256, path, batch, deleted_at) VALUES (?, ?, ?, ?)",
+                ("sha-shared", "orig.png", "b1", 500),
+            )
+    finally:
+        sconn.close()
+
+    assert find(conn, "")[0] == []
+    assert find(conn, "shared")[0] == []

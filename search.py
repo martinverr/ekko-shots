@@ -6,6 +6,9 @@ from text import fold, loose
 
 PAGE = 60
 
+# not deleted at all: the main grid, search, titles, status
+VISIBLE = "s.sha256 NOT IN (SELECT sha256 FROM st.deleted)"
+
 
 def terms(query: str) -> list[str]:
     """Split query on whitespace into non-empty search terms."""
@@ -17,32 +20,32 @@ def _escape_like(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _search_pass(conn: sqlite3.Connection, column: str, pass_terms: list[str]) -> list[int]:
-    """Return ordered matching shot IDs for the given column and terms."""
-    if not pass_terms:
+def _search_pass(conn: sqlite3.Connection, column: str, pairs: list[tuple[str, str]]) -> list[int]:
+    """Return ordered matching shot IDs for the given column and (text, title) term pairs."""
+    if not pairs:
         return []
-    long_terms = [t for t in pass_terms if len(t) >= 3]
-    short_terms = [t for t in pass_terms if len(t) < 3]
 
     conditions = []
     params = []
 
-    if long_terms:
-        # trigram index handles terms of 3 or more characters
-        match_query = " AND ".join(f'{column} : "{t.replace(chr(34), chr(34) * 2)}"' for t in long_terms)
-        conditions.append("f.shots_fts MATCH ?")
-        params.append(match_query)
-
-    for st in short_terms:
-        # terms shorter than 3 characters fall back to substring LIKE on the column
-        conditions.append(f"f.{column} LIKE ? ESCAPE '\\'")
-        params.append(f"%{_escape_like(st)}%")
+    for text_term, title_term in pairs:
+        if len(text_term) >= 3:
+            # trigram index handles terms of 3 or more characters; FTS5 refuses MATCH inside OR
+            text_cond = "s.id IN (SELECT rowid FROM shots_fts WHERE shots_fts MATCH ?)"
+            text_param = f'{column} : "{text_term.replace(chr(34), chr(34) * 2)}"'
+        else:
+            # terms shorter than 3 characters fall back to substring LIKE on the column
+            text_cond = f"s.id IN (SELECT rowid FROM shots_fts WHERE {column} LIKE ? ESCAPE '\\')"
+            text_param = f"%{_escape_like(text_term)}%"
+        conditions.append(
+            f"({text_cond} OR s.sha256 IN (SELECT sha256 FROM st.titles WHERE folded LIKE ? ESCAPE '\\'))"
+        )
+        params.extend([text_param, f"%{_escape_like(title_term)}%"])
 
     sql = f"""
     SELECT s.id
     FROM shots s
-    JOIN shots_fts f ON f.rowid = s.id
-    WHERE {' AND '.join(conditions)}
+    WHERE {VISIBLE} AND {' AND '.join(conditions)}
     ORDER BY s.taken_at DESC, s.id DESC
     """
     return [row[0] for row in conn.execute(sql, params).fetchall()]
@@ -55,16 +58,19 @@ def find(conn: sqlite3.Connection, query: str, page: int = 1) -> tuple[list[sqli
         page = 1
     raw_terms = terms(query)
     if not raw_terms:
-        ids = [row[0] for row in conn.execute("SELECT id FROM shots ORDER BY taken_at DESC, id DESC")]
+        ids = [
+            row[0]
+            for row in conn.execute(f"SELECT s.id FROM shots s WHERE {VISIBLE} ORDER BY s.taken_at DESC, s.id DESC")
+        ]
     else:
-        folded_terms = [fold(t) for t in raw_terms if fold(t)]
-        if not folded_terms:
+        exact_pairs = [(fold(t), fold(t)) for t in raw_terms if fold(t)]
+        if not exact_pairs:
             return [], False
-        exact_ids = _search_pass(conn, "folded", folded_terms)
+        exact_ids = _search_pass(conn, "folded", exact_pairs)
         # <= so a page the exact pass fills to the brim still learns whether a next one exists
         if len(exact_ids) <= page * PAGE:
-            loose_terms = [loose(t) for t in raw_terms if loose(t)]
-            loose_ids = _search_pass(conn, "loose", loose_terms)
+            loose_pairs = [(loose(t), fold(t)) for t in raw_terms if fold(t) and loose(t)]
+            loose_ids = _search_pass(conn, "loose", loose_pairs)
             seen = set(exact_ids)
             ids = exact_ids + [i for i in loose_ids if i not in seen]
         else:
@@ -78,7 +84,12 @@ def find(conn: sqlite3.Connection, query: str, page: int = 1) -> tuple[list[sqli
 
     placeholders = ",".join("?" * len(page_ids))
     rows = conn.execute(
-        f"SELECT id, path, taken_at, width, height, kind, pages FROM shots WHERE id IN ({placeholders})",
+        f"""
+        SELECT s.id, s.path, s.taken_at, s.width, s.height, s.kind, s.pages, t.title
+        FROM shots s
+        LEFT JOIN st.titles t ON t.sha256 = s.sha256
+        WHERE s.id IN ({placeholders})
+        """,
         page_ids,
     ).fetchall()
     by_id = {row["id"]: row for row in rows}
