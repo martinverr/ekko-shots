@@ -842,6 +842,29 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
     assert web.remove_file("../outside.png", outside_sha) is False
 
 
+def test_sweep_keeps_a_duplicate_while_the_trashed_copy_is_gone(env):
+    import web
+
+    payload = b"duplicated-bytes"
+    sha = hashlib.sha256(payload).hexdigest()
+    for name in ("first.png", "second.png"):
+        (env.originals_dir / name).write_bytes(payload)
+    id_first = insert_shot(env.conn, path="first.png", taken_at=9300, lines=[], sha256=sha)
+    insert_shot(env.conn, path="second.png", taken_at=9301, lines=[], sha256=sha)
+    env.client.post("/delete", json={"ids": [id_first]}, headers=SAME_ORIGIN)
+
+    # a mirroring sync removed the trashed file: the other copy is all that is left
+    (env.originals_dir / "first.png").unlink()
+    web.sweep(now=time.time())
+    assert (env.originals_dir / "second.png").is_file()
+
+    # with the trashed file back, the duplicate goes as usual
+    (env.originals_dir / "first.png").write_bytes(payload)
+    web.sweep(now=time.time())
+    assert not (env.originals_dir / "second.png").exists()
+    assert (env.originals_dir / "first.png").is_file()
+
+
 def test_sweep_loop_logs_and_continues(monkeypatch, caplog):
     import threading
     import web

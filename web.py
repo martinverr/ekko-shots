@@ -79,7 +79,7 @@ def sweep(now: float | None = None) -> None:
             db.attach_state(conn, str(state_path))
             copies = conn.execute(
                 """
-                SELECT s.path, s.sha256
+                SELECT s.path, s.sha256, d.path AS trashed, d.purged_at
                 FROM shots s
                 JOIN st.deleted d ON d.sha256 = s.sha256
                 WHERE d.purged_at IS NOT NULL OR s.path != d.path
@@ -88,6 +88,9 @@ def sweep(now: float | None = None) -> None:
         finally:
             conn.close()
         for row in copies:
+            # while in the trash one copy must live out the month: keep this one if the trashed file is gone
+            if row["purged_at"] is None and _same_file(row["trashed"], row["sha256"]) is None:
+                continue
             remove_file(row["path"], row["sha256"])
 
     if state_path.is_file():
