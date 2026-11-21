@@ -343,7 +343,8 @@ def get_thumb(shot_id: int, conn=Depends(get_db)):
 @app.post("/title/{shot_id}", dependencies=[Depends(require_json)])
 def set_title(shot_id: int, body: TitleBody, conn=Depends(get_db)):
     """Set, update, or clear a title stored against the item's content hash."""
-    clean = " ".join("".join(c for c in body.title if unicodedata.category(c)[0] != "C").split())
+    # spaces first, then only true control characters: format characters like the emoji joiner stay
+    clean = "".join(c for c in " ".join(body.title.split()) if unicodedata.category(c) != "Cc")
     if len(clean) > 120:
         raise HTTPException(status_code=400, detail="Title too long")
 

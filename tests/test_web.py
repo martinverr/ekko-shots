@@ -612,7 +612,7 @@ def test_title_validation_and_errors(env):
     # control characters dropped
     r_ctrl = env.client.post(f"/title/{env.id1}", json={"title": "hi\x00\x07\nthere"}, headers=SAME_ORIGIN)
     assert r_ctrl.status_code == 200
-    assert r_ctrl.json() == {"title": "hithere", "caption": "hithere"}
+    assert r_ctrl.json() == {"title": "hi there", "caption": "hi there"}
 
     # unknown id -> 404
     assert env.client.post("/title/999999", json={"title": "x"}, headers=SAME_ORIGIN).status_code == 404
@@ -678,4 +678,12 @@ def test_title_search_and_follows_content(env):
     # viewer on duplicate id also shows the title
     dup_viewer = env.client.get(f"/s/{id_dup}")
     assert ">March rent</h1>" in dup_viewer.text
+
+
+def test_title_cleaning_keeps_words_apart_and_emoji_whole(env):
+    headers = SAME_ORIGIN | {"content-type": "application/json"}
+    for given, stored in (("a\nb", "a b"), ("a\x00b", "ab"), ("dev \U0001F469\u200d\U0001F4BB", "dev \U0001F469\u200d\U0001F4BB")):
+        resp = env.client.post(f"/title/{env.id1}", json={"title": given}, headers=headers)
+        assert resp.status_code == 200
+        assert resp.json()["title"] == stored
 
