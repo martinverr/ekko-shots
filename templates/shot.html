@@ -13,14 +13,17 @@
       <p class="file-name">{{ shot.filename }}</p>
     </div>
     <div class="side-actions">
+      {% if shot.kind == 'text' and text_lines %}
+      <button class="side-btn" type="button" data-copy><span class="copy-icon">{{ icon('copy', 'i-sm i-copy') }}{{ icon('check', 'i-sm i-done') }}</span>Copy text</button>
+      {% endif %}
       <button class="side-btn" type="button" data-rename>{{ icon('pencil', 'i-sm') }}Rename</button>
+      <button class="side-btn danger" type="button" data-delete>{{ icon('trash', 'i-sm') }}Delete</button>
       <a class="side-btn" href="/file/{{ shot.id }}">{{ icon('download' if shot.kind == 'pdf' else ('file-text' if shot.kind == 'text' else 'image'), 'i-sm') }}{{ 'Download PDF' if shot.kind == 'pdf' else ('Plain text' if shot.kind == 'text' else 'Original') }}</a>
     </div>
   </aside>
   {% if shot.kind == 'text' %}
   <div class="stage-text">
     {% if text_lines %}
-    <button class="icon-btn copy" type="button" data-copy aria-label="Copy text" data-tip="Copy text">{{ icon('copy', 'i-copy') }}{{ icon('check', 'i-done') }}</button>
     <pre>{% for line in text_lines %}{% if not loop.first %}{{ '\n' }}{% endif %}{% if line.match %}<mark>{{ line.text }}</mark>{% else %}{{ line.text }}{% endif %}{% endfor %}</pre>
     {% else %}
     <p class="empty">No text found</p>

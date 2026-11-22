@@ -211,6 +211,8 @@ def test_viewer_rects_and_details(env):
     assert 'data-tip="Copy text"' in resp.text
     assert "Copy</button>" not in resp.text
     assert '<h1 class="shot-title" id="title"' in resp.text
+    assert 'data-delete' in resp.text
+    assert "Delete</button>" in resp.text
     assert "Original</a>" in resp.text
     assert 'class="stage"' in resp.text
     assert 'class="stage tall"' not in resp.text
@@ -1014,10 +1016,21 @@ def test_viewer_by_kind(env):
     assert 'class="stage-text"' in r_txt.text
     assert "<mark>invoice match line</mark>" in r_txt.text
     assert "<mark>first line</mark>" not in r_txt.text
-    assert 'aria-label="Copy text"' in r_txt.text
+    side_actions = r_txt.text.split('<div class="side-actions">', 1)[1].split("</div>", 1)[0]
+    stage_text = r_txt.text.split('<div class="stage-text">', 1)[1].split("</div>", 1)[0]
+    assert "data-copy" in side_actions
+    assert "Copy text</button>" in side_actions
+    assert side_actions.index("data-copy") < side_actions.index("data-rename")
+    assert "data-copy" not in stage_text
     assert '<aside class="text"' not in r_txt.text
     assert "Plain text</a>" in r_txt.text
     assert "style=" not in r_txt.text
+
+    id_empty_txt = insert_shot(env.conn, path="empty.txt", taken_at=9604, lines=[], width=0, height=0, kind="text")
+    r_empty_txt = env.client.get(f"/s/{id_empty_txt}")
+    assert r_empty_txt.status_code == 200
+    assert "No text found" in r_empty_txt.text
+    assert "data-copy" not in r_empty_txt.text
 
     id_pdf = insert_shot(
         env.conn,

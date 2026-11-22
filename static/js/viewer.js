@@ -1,13 +1,14 @@
-// viewer interactions: copy text, inline rename, plus Esc and empty-area click to close
-import { announce } from "./lib.js";
+// viewer interactions: copy text, inline rename, delete, plus Esc and empty-area click to close
+import { announce, send } from "./lib.js";
 import { editTitle } from "./rename.js";
+import { toast } from "./toast.js";
 
-export function initViewer(root, { close }) {
+export function initViewer(root, { close, onDelete } = {}) {
   const copyBtn = root.querySelector("[data-copy]");
   if (copyBtn) {
     let timer = 0;
     copyBtn.addEventListener("click", async () => {
-      const text = copyBtn.parentElement.querySelector("pre")?.textContent ?? "";
+      const text = (root.querySelector("aside.text pre") || root.querySelector(".stage-text pre"))?.textContent ?? "";
       try {
         await navigator.clipboard.writeText(text);
         copyBtn.classList.add("is-done");
@@ -32,6 +33,30 @@ export function initViewer(root, { close }) {
           if (whenEl) whenEl.hidden = !data.title;
         },
       });
+    });
+  }
+
+  const deleteBtn = root.querySelector("[data-delete]");
+  if (deleteBtn) {
+    deleteBtn.addEventListener("click", async () => {
+      deleteBtn.disabled = true;
+      const id = Number(root.dataset.id);
+      const res = await send("POST", "/delete", { ids: [id] });
+      if (!res.ok) {
+        deleteBtn.disabled = false;
+        toast(`Couldn't delete: ${res.error}`);
+        return;
+      }
+      if (onDelete) {
+        onDelete(res.data);
+        return;
+      }
+      try {
+        sessionStorage.setItem("shots.undo", JSON.stringify({ batch: res.data.batch, count: 1, ids: [id] }));
+      } catch {
+        // ignore storage errors when private mode blocks sessionStorage
+      }
+      location.href = root.dataset.back;
     });
   }
 
