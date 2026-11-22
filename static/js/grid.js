@@ -20,7 +20,8 @@ async function undoDelete(batch, count, ids) {
     toast(`Couldn't restore: ${res.error}`);
     return;
   }
-  await refreshGrid(ids);
+  // restored on the server either way: if the grid cannot be refetched, reload it
+  if (!(await refreshGrid(ids))) location.reload();
   announce(`${count} restored`);
 }
 
