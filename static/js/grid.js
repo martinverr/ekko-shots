@@ -1,7 +1,7 @@
 // grid interactions: inline rename, preview layer over the grid, and undo toast handoff
 import { announce, refreshGrid, send } from "./lib.js";
 import { editTitle } from "./rename.js";
-import { toast } from "./toast.js";
+import { homeDock, toast } from "./toast.js";
 import { initViewer } from "./viewer.js";
 
 const main = document.querySelector("main");
@@ -18,6 +18,7 @@ function hidePreview() {
   closeOptions = null;
   document.documentElement.classList.remove("is-previewing");
   if (preview?.open) preview.close();
+  homeDock();
   const opener = previewOpener;
   previewOpener = null;
   if ((opts?.refocus ?? true) && opener?.isConnected) opener.focus({ preventScroll: true });
@@ -81,9 +82,15 @@ async function openPreview(url, { push = false, replace = false, opener = null }
 
   previewOpener = opener || main?.querySelector(`.cell[data-id="${id}"] .cell-link`) || previewOpener;
   preview.classList.toggle("is-swapping", wasOpen);
-  preview.replaceChildren(content);
+  // swap only the viewer: the dock may be living inside the dialog
+  const current = preview.querySelector("main.viewer");
+  if (current) current.replaceWith(content);
+  else preview.prepend(content);
   document.documentElement.classList.add("is-previewing");
-  if (!wasOpen) preview.showModal();
+  if (!wasOpen) {
+    preview.showModal();
+    homeDock();
+  }
   content.querySelector(".close")?.focus();
 
   initViewer(content, {
