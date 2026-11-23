@@ -17,6 +17,8 @@ let currentAction = null;
 export function homeDock() {
   if (!dock?.showPopover) return;
   const home = document.querySelector("dialog:modal") || document.body;
+  // a hide and show replays the entrance of everything in the dock: only when it must move or rise
+  if (home === document.body && dock.parentElement === home && dock.matches(":popover-open")) return;
   try {
     // re-showing puts the dock above any open modal dialog in the top layer
     if (dock.matches(":popover-open")) dock.hidePopover();
