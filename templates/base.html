@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/style.css">
   {% block head %}{% endblock %}
 </head>
-<body>
+<body data-page="{% block page %}{% endblock %}">
 {% include "icons.svg" %}
 {% block content %}{% endblock %}
 <div class="dock" id="dock" popover="manual">

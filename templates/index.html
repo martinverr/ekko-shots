@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import icon %}
+{% block page %}home{% endblock %}
 {% block head %}
 <script src="/static/upload.js" defer></script>
 <script type="module" src="/static/js/theme.js"></script>
@@ -71,4 +72,5 @@
   </div>
 </main>
 <div class="drop" aria-hidden="true">Drop to add</div>
+<dialog id="preview" class="preview" aria-label="Preview"></dialog>
 {% endblock %}

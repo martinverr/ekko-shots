@@ -1065,3 +1065,18 @@ def test_viewer_by_kind(env):
     assert "<span>2 pages</span>" in r_scan.text
     assert "No text found" in r_scan.text
 
+
+def test_preview_dialog_and_viewer_attributes(env):
+    home = env.client.get("/")
+    assert home.status_code == 200
+    assert '<body data-page="home">' in home.text
+    assert '<dialog id="preview" class="preview" aria-label="Preview"></dialog>' in home.text
+    assert "style=" not in home.text
+
+    viewer = env.client.get(f"/s/{env.id1}?q=invoice")
+    assert viewer.status_code == 200
+    assert '<body data-page="viewer">' in viewer.text
+    assert f'<main class="viewer" data-id="{env.id1}" data-back="/?q=invoice">' in viewer.text
+    assert "autofocus" not in viewer.text
+    assert "style=" not in viewer.text
+

@@ -69,6 +69,14 @@
   padding: 0;
 }
 
+html:has(body[data-page="home"]) {
+  scrollbar-gutter: stable;
+}
+
+html.is-previewing {
+  overflow: hidden;
+}
+
 body {
   font-family: Inter, system-ui, sans-serif;
   font-size: var(--text-base);
@@ -604,6 +612,61 @@ svg.shot {
 
 /* viewer: stacked on a phone */
 
+.preview {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow-y: auto;
+  transition:
+    overlay 120ms var(--ease-out) allow-discrete,
+    display 120ms var(--ease-out) allow-discrete;
+}
+
+.preview[open] {
+  transition-duration: 180ms;
+}
+
+.preview::backdrop {
+  background: var(--scrim-strong);
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ease-out),
+    overlay 120ms var(--ease-out) allow-discrete,
+    display 120ms var(--ease-out) allow-discrete;
+}
+
+.preview[open]::backdrop {
+  opacity: 1;
+  transition-duration: 180ms;
+}
+
+.preview .viewer {
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+}
+
+.preview:not([open]) .viewer {
+  opacity: 0;
+  transition-duration: 120ms;
+}
+
+@starting-style {
+  .preview[open]::backdrop {
+    opacity: 0;
+  }
+
+  .preview[open]:not(.is-swapping) .viewer {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
 .viewer {
   display: flex;
   flex-direction: column;
@@ -1085,6 +1148,10 @@ pre {
 
     .toast:not([hidden]) {
       translate: none;
+    }
+
+    .preview[open]:not(.is-swapping) .viewer {
+      transform: none;
     }
   }
 }
