@@ -52,7 +52,9 @@
           <p class="caption" data-title="{{ shot.title }}" id="cap-{{ shot.id }}" data-fallback="{{ shot.fallback }}">{{ shot.caption }}</p>
           <div class="cell-actions">
             <button class="cell-btn" type="button" data-rename aria-label="Rename" aria-describedby="cap-{{ shot.id }}" data-tip="Rename"><span>{{ icon('pencil', 'i-sm') }}</span></button>
+            <button class="cell-btn" type="button" data-select aria-label="Select to delete" aria-describedby="cap-{{ shot.id }}" data-tip="Select to delete"><span>{{ icon('trash', 'i-sm') }}</span></button>
           </div>
+          <button class="pick" type="button" role="checkbox" aria-checked="false" aria-labelledby="cap-{{ shot.id }}" hidden><span>{{ icon('check') }}</span></button>
         </div>
       {% endfor %}
     </div>
@@ -73,4 +75,12 @@
 </main>
 <div class="drop" aria-hidden="true">Drop to add</div>
 <dialog id="preview" class="preview" aria-label="Preview"></dialog>
+{% endblock %}
+{% block dock_slot %}
+<div class="bulk float" id="bulk" hidden>
+  <button class="icon-btn" type="button" data-cancel aria-label="Cancel selection" data-tip="Cancel" data-tip-pos="above">{{ icon('x') }}</button>
+  <p class="bulk-count" aria-live="polite">1 selected</p>
+  <button class="icon-btn" type="button" data-all aria-label="Select all" data-tip="Select all" data-tip-pos="above">{{ icon('check-check') }}</button>
+  <button class="danger-btn" type="button" data-delete>{{ icon('trash', 'i-sm') }}Delete</button>
+</div>
 {% endblock %}

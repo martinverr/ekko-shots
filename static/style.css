@@ -413,6 +413,8 @@ main {
   border-radius: var(--r-xl);
   color: inherit;
   font-weight: 400;
+  -webkit-touch-callout: none;
+  transition: background-color var(--dur-base) ease, color var(--dur-fast) ease;
 }
 
 /* cover the caption too so clicking it opens the viewer */
@@ -432,6 +434,7 @@ main {
 }
 
 .thumb {
+  position: relative;
   display: block;
   aspect-ratio: 9 / 16;
   border-radius: var(--r-lg);
@@ -443,6 +446,21 @@ main {
   transition: transform var(--dur-base) var(--ease-out), outline-color var(--dur-base) ease;
 }
 
+/* dark top edge in selection mode so a white check ring reads on white screenshots */
+.thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.28), transparent 64px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.is-selecting .thumb::after {
+  opacity: 1;
+}
+
 .thumb img {
   display: block;
   width: 100%;
@@ -451,9 +469,24 @@ main {
   object-position: top;
 }
 
-.cell-link:active .thumb {
+.cell:not(.is-picked) .cell-link:active .thumb {
   transform: scale(0.98);
   transition-duration: var(--dur-press), var(--dur-base);
+}
+
+.cell.is-picked .cell-link {
+  background-color: var(--accent-soft);
+}
+
+.cell.is-picked .thumb {
+  transform: scale(0.9);
+}
+
+.cell.is-leaving {
+  opacity: 0;
+  transform: scale(0.96);
+  pointer-events: none;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 
 svg.shot {
@@ -529,6 +562,71 @@ svg.shot {
 .cell:focus-within .cell-actions {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* remove hover buttons from layout and tab order while selecting */
+.is-selecting .cell-actions {
+  display: none;
+}
+
+.pick {
+  position: absolute;
+  top: var(--s1);
+  left: var(--s1);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.pick[hidden] {
+  display: none;
+  opacity: 0;
+}
+
+@starting-style {
+  .pick:not([hidden]) {
+    opacity: 0;
+  }
+}
+
+.pick span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #ffffff;
+  border-radius: var(--r-full);
+  background: rgb(16 20 25 / 0.25);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  transition: background-color var(--dur-fast) ease;
+}
+
+.pick .i {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.cell.is-picked .pick span {
+  background: var(--accent);
+}
+
+.cell.is-picked .pick .i {
+  opacity: 1;
 }
 
 .cell-btn {
@@ -911,6 +1009,70 @@ pre {
   box-shadow: var(--shadow-float);
 }
 
+.bulk {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  height: 56px;
+  padding: 0 6px;
+  transition:
+    opacity var(--dur-float) var(--ease-out),
+    translate var(--dur-float) var(--ease-out),
+    display var(--dur-fast) var(--ease-out) allow-discrete;
+}
+
+.bulk[hidden] {
+  display: none;
+  opacity: 0;
+  transition-duration: var(--dur-fast);
+}
+
+@starting-style {
+  .bulk:not([hidden]) {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+.bulk-count {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--s1);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px 0 var(--s3);
+  border: none;
+  border-radius: var(--r-md);
+  background: var(--danger-fill);
+  color: var(--on-danger);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+}
+
+.danger-btn:active {
+  transform: scale(0.97);
+}
+
+.danger-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+
 .toast {
   display: flex;
   align-items: center;
@@ -1009,16 +1171,16 @@ pre {
     background: var(--on-image-hover);
   }
 
-  .cell:hover .thumb {
+  main:not(.is-selecting) .cell:hover .thumb {
     transform: scale(1.03);
   }
 
-  .cell:hover .cell-link:not(:focus-visible) .thumb {
+  main:not(.is-selecting) .cell:hover .cell-link:not(:focus-visible) .thumb {
     outline-color: var(--hairline-hover);
   }
 
   /* after the lift: a pressed tile is also hovered, and the press must win */
-  .cell .cell-link:active .thumb {
+  .cell:not(.is-picked) .cell-link:active .thumb {
     transform: scale(0.98);
   }
 }
@@ -1109,12 +1271,14 @@ pre {
     animation-name: cell-in-reduced;
   }
 
-  .cell:hover .thumb,
-  .cell-link:active .thumb,
-  .cell .cell-link:active .thumb,
+  main:not(.is-selecting) .cell:hover .thumb,
+  .cell:not(.is-picked) .cell-link:active .thumb,
+  .cell.is-picked .thumb,
+  .cell.is-leaving,
   .icon-btn:active,
   .side-btn:active,
   .text-btn:active,
+  .danger-btn:active,
   .i-done {
     transform: none;
   }
@@ -1146,6 +1310,7 @@ pre {
       transform: none;
     }
 
+    .bulk:not([hidden]),
     .toast:not([hidden]) {
       translate: none;
     }

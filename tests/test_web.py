@@ -1080,3 +1080,24 @@ def test_preview_dialog_and_viewer_attributes(env):
     assert "autofocus" not in viewer.text
     assert "style=" not in viewer.text
 
+
+def test_selection_mode_markup(env):
+    resp = env.client.get("/")
+    assert resp.status_code == 200
+    assert (
+        f'data-select aria-label="Select to delete" aria-describedby="cap-{env.id1}" data-tip="Select to delete"'
+        in resp.text
+    )
+    assert 'href="#i-trash"' in resp.text
+    assert (
+        f'<button class="pick" type="button" role="checkbox" aria-checked="false" aria-labelledby="cap-{env.id1}" hidden>'
+        in resp.text
+    )
+    assert 'href="#i-check"' in resp.text
+    assert '<div class="bulk float" id="bulk" hidden>' in resp.text
+    assert 'data-cancel aria-label="Cancel selection" data-tip="Cancel" data-tip-pos="above"' in resp.text
+    assert 'data-all aria-label="Select all" data-tip="Select all" data-tip-pos="above"' in resp.text
+    assert "data-delete" in resp.text
+    assert "Delete</button>" in resp.text
+    assert "style=" not in resp.text
+
