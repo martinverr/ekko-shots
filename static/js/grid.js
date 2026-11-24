@@ -1,8 +1,8 @@
-// grid interactions: inline rename, selection mode, preview layer, and undo toast handoff
+// grid interactions: inline rename, selection mode, trash actions, preview layer, and undo toast handoff
 import { announce, refreshGrid, send } from "./lib.js";
 import { editTitle } from "./rename.js";
 import { homeDock, toast } from "./toast.js";
-import { initViewer } from "./viewer.js";
+import { bindPurge, initViewer } from "./viewer.js";
 
 const main = document.querySelector("main");
 const preview = document.querySelector("#preview");
@@ -11,6 +11,8 @@ const bulkCount = bulk?.querySelector(".bulk-count");
 const cancelBtn = bulk?.querySelector("[data-cancel]");
 const allBtn = bulk?.querySelector("[data-all]");
 const deleteBtn = bulk?.querySelector("[data-delete]");
+const restoreBtn = bulk?.querySelector("[data-restore]");
+const purgeBtn = bulk?.querySelector("[data-purge]");
 const toastEl = document.querySelector("#toast");
 
 const selected = new Set();
@@ -18,19 +20,34 @@ let lastToggledId = null;
 let lastPointerType = "";
 let suppressClickCell = null;
 let suppressClickTimer = 0;
-let deleting = false;
+let busy = false;
 
 let previewOpener = null;
 let previewNav = null;
 let closeOptions = null;
 
+const purgeArm = bindPurge(purgeBtn, {
+  onPurge: () =>
+    runBulkAction({
+      url: "/purge",
+      failPrefix: "Couldn't delete",
+      onSuccess: (res, ids) => {
+        toast(`${res.data?.purged ?? ids.length} deleted forever`);
+      },
+      onReloadFallback: (res, ids) => `${res.data?.purged ?? ids.length} deleted forever`,
+    }),
+});
+
 function updateBulkBar() {
   if (!bulk) return;
   const n = selected.size;
+  if (n === 0 || busy) purgeArm.disarm();
   if (bulkCount) bulkCount.textContent = `${n} selected`;
-  if (cancelBtn) cancelBtn.disabled = deleting;
-  if (allBtn) allBtn.disabled = deleting;
-  if (deleteBtn) deleteBtn.disabled = deleting || n === 0;
+  if (cancelBtn) cancelBtn.disabled = busy;
+  if (allBtn) allBtn.disabled = busy;
+  if (deleteBtn) deleteBtn.disabled = busy || n === 0;
+  if (restoreBtn) restoreBtn.disabled = busy || n === 0;
+  if (purgeBtn) purgeBtn.disabled = busy || n === 0;
 }
 
 function setCellPicked(cell, picked) {
@@ -49,7 +66,8 @@ function enterSelection(id) {
   if (!targetCell) return;
 
   selected.clear();
-  deleting = false;
+  busy = false;
+  purgeArm.disarm();
   main.classList.add("is-selecting");
   for (const cell of main.querySelectorAll(".cell")) {
     cell.classList.remove("is-picked");
@@ -76,7 +94,8 @@ function leaveSelection({ refocus = true, pop = true } = {}) {
   if (!main?.classList.contains("is-selecting")) return;
   const targetId = lastToggledId;
   lastToggledId = null;
-  deleting = false;
+  busy = false;
+  purgeArm.disarm();
   selected.clear();
   main.classList.remove("is-selecting");
   for (const cell of main.querySelectorAll(".cell")) {
@@ -99,33 +118,33 @@ function leaveSelection({ refocus = true, pop = true } = {}) {
   }
 }
 
-async function deleteSelected() {
-  if (deleting || !selected.size) return;
-  deleting = true;
+async function runBulkAction({ url, failPrefix, getIds, onSuccess, onReloadFallback }) {
+  if (busy || !selected.size) return;
+  busy = true;
   updateBulkBar();
   const ids = [...selected].map(Number);
-  const res = await send("POST", "/delete", { ids });
+  const res = await send("POST", url, { ids });
   if (!res.ok) {
-    deleting = false;
+    busy = false;
     updateBulkBar();
-    toast(`Couldn't delete: ${res.error}`);
+    toast(`${failPrefix}: ${res.error}`);
     return;
   }
 
-  const deleted = res.data?.deleted ?? ids;
-  for (const id of deleted) {
+  const affected = getIds ? getIds(res, ids) : ids;
+  for (const id of affected) {
     main?.querySelector(`.cell[data-id="${id}"]`)?.classList.add("is-leaving");
   }
   await new Promise((resolve) => setTimeout(resolve, 160));
   const refreshed = await refreshGrid();
   if (!refreshed) {
-    try {
-      sessionStorage.setItem(
-        "shots.undo",
-        JSON.stringify({ batch: res.data.batch, count: deleted.length, ids: deleted }),
-      );
-    } catch {
-      // ignore storage errors when private mode blocks sessionStorage
+    if (onReloadFallback) {
+      try {
+        const msg = onReloadFallback(res, affected);
+        if (msg) sessionStorage.setItem("shots.toast", msg);
+      } catch {
+        // ignore storage errors when private mode blocks sessionStorage
+      }
     }
     location.reload();
     return;
@@ -133,8 +152,61 @@ async function deleteSelected() {
 
   const focusInBar = bulk?.contains(document.activeElement);
   leaveSelection({ refocus: false, pop: true });
-  showUndoToast(res.data.batch, deleted.length, deleted);
-  if (focusInBar) toastEl?.querySelector(".toast-action")?.focus();
+  onSuccess(res, affected, focusInBar);
+}
+
+function deleteSelected() {
+  return runBulkAction({
+    url: "/delete",
+    failPrefix: "Couldn't delete",
+    getIds: (res, ids) => res.data?.deleted ?? ids,
+    onSuccess: (res, deleted, focusInBar) => {
+      showUndoToast(res.data.batch, deleted.length, deleted);
+      if (focusInBar) toastEl?.querySelector(".toast-action")?.focus();
+    },
+    onReloadFallback: (res, deleted) => {
+      sessionStorage.setItem(
+        "shots.undo",
+        JSON.stringify({ batch: res.data.batch, count: deleted.length, ids: deleted }),
+      );
+      return "";
+    },
+  });
+}
+
+function restoreSelected() {
+  return runBulkAction({
+    url: "/restore",
+    failPrefix: "Couldn't restore",
+    onSuccess: (res, ids) => {
+      toast(`${res.data?.restored ?? ids.length} restored`);
+    },
+    onReloadFallback: (res, ids) => `${res.data?.restored ?? ids.length} restored`,
+  });
+}
+
+async function restoreCell(cell, button) {
+  const id = Number(cell.dataset.id);
+  if (!id || button.disabled) return;
+  button.disabled = true;
+  const res = await send("POST", "/restore", { ids: [id] });
+  if (!res.ok) {
+    button.disabled = false;
+    toast(`Couldn't restore: ${res.error}`);
+    return;
+  }
+  cell.classList.add("is-leaving");
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  if (!(await refreshGrid())) {
+    try {
+      sessionStorage.setItem("shots.toast", "Restored");
+    } catch {
+      // ignore storage errors when private mode blocks sessionStorage
+    }
+    location.reload();
+    return;
+  }
+  toast("Restored");
 }
 
 function hidePreview() {
@@ -233,6 +305,16 @@ async function openPreview(url, { push = false, replace = false, opener = null }
       if (!(await refreshGrid())) location.reload();
       showUndoToast(data.batch, data.deleted.length, data.deleted);
     },
+    onRestore: async () => {
+      await closePreview({ refocus: false });
+      if (!(await refreshGrid())) location.reload();
+      toast("Restored");
+    },
+    onPurge: async () => {
+      await closePreview({ refocus: false });
+      if (!(await refreshGrid())) location.reload();
+      toast("Deleted forever");
+    },
   });
 }
 
@@ -271,6 +353,13 @@ main?.addEventListener("click", (e) => {
     if (cell?.dataset.id) enterSelection(cell.dataset.id);
     return;
   }
+  const restoreCellBtn = e.target.closest("[data-restore]");
+  if (restoreCellBtn) {
+    if (main.classList.contains("is-selecting")) return;
+    const cell = restoreCellBtn.closest(".cell");
+    if (cell) restoreCell(cell, restoreCellBtn);
+    return;
+  }
   const renameBtn = e.target.closest("[data-rename]");
   if (renameBtn) {
     if (main.classList.contains("is-selecting")) return;
@@ -288,7 +377,7 @@ main?.addEventListener("click", (e) => {
       suppressClickCell = null;
       return;
     }
-    if (!deleting && cell.dataset.id) setCellPicked(cell, !selected.has(cell.dataset.id));
+    if (!busy && cell.dataset.id) setCellPicked(cell, !selected.has(cell.dataset.id));
     updateBulkBar();
     return;
   }
@@ -300,7 +389,7 @@ main?.addEventListener("click", (e) => {
 });
 
 bulk?.addEventListener("click", (e) => {
-  if (deleting) return;
+  if (busy) return;
   if (e.target.closest("[data-cancel]")) {
     leaveSelection({ refocus: true, pop: true });
     return;
@@ -314,11 +403,15 @@ bulk?.addEventListener("click", (e) => {
   }
   if (e.target.closest("[data-delete]")) {
     deleteSelected();
+    return;
+  }
+  if (e.target.closest("[data-restore]")) {
+    restoreSelected();
   }
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.defaultPrevented || preview?.open || deleting) return;
+  if (e.key !== "Escape" || e.defaultPrevented || preview?.open || busy) return;
   if (!main?.classList.contains("is-selecting")) return;
   e.preventDefault();
   leaveSelection({ refocus: true, pop: true });
@@ -333,6 +426,8 @@ preview?.addEventListener("click", (e) => {
 
 preview?.addEventListener("cancel", (e) => {
   e.preventDefault();
+  // Esc disarms Delete forever before closing the preview
+  if (preview.querySelector("[data-purge].is-armed")) return;
   closePreview();
 });
 
@@ -387,9 +482,12 @@ function showUndoToast(batch, count, ids) {
 }
 
 let pendingUndo = "";
+let pendingToast = "";
 try {
   pendingUndo = sessionStorage.getItem("shots.undo") || "";
   if (pendingUndo) sessionStorage.removeItem("shots.undo");
+  pendingToast = sessionStorage.getItem("shots.toast") || "";
+  if (pendingToast) sessionStorage.removeItem("shots.toast");
 } catch {
   // ignore storage errors when private mode blocks sessionStorage
 }
@@ -402,4 +500,6 @@ if (pendingUndo) {
   } catch {
     // ignore malformed undo payload
   }
+} else if (pendingToast) {
+  toast(pendingToast);
 }

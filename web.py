@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 import hashlib
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -318,6 +319,7 @@ def index(
     found_shots, has_more = search.find(conn, q, page, kind=kind_val, trash=trash)
     base = page_url(q, kind_val, trash)
     qs = "" if base == "/" else base[1:]
+    now = time.time()
     items = []
     for row in found_shots:
         w = row["width"]
@@ -340,7 +342,11 @@ def index(
                 first_line = text_rows[0]["text"]
                 preview = "\n".join(r["text"] for r in text_rows)[:600]
 
-        if q:
+        days_left = None
+        if trash:
+            days_left = math.ceil((row["deleted_at"] + TRASH_SECONDS - now) / 86400)
+            fallback = "Last day" if days_left <= 1 else f"{days_left} days left"
+        elif q:
             matches = search.matching_lines(conn, row["id"], q)
             if matches:
                 fallback = matches[0]["text"]
@@ -367,6 +373,7 @@ def index(
             "title": title,
             "caption": title or fallback,
             "fallback": fallback,
+            "days_left": days_left,
             "href": f"/s/{row['id']}{qs}",
             "month": f"{dt:%B %Y}",
             "month_id": f"m-{dt:%Y-%m}",

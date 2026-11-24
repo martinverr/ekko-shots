@@ -235,6 +235,16 @@ a {
   transform: scale(0.97);
 }
 
+.icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+
+.icon-btn.danger {
+  color: var(--danger);
+}
+
 .icon-btn[aria-expanded="true"] {
   background: var(--surface-2);
 }
@@ -323,6 +333,10 @@ a {
 #add:focus-visible + [data-tip]::after {
   opacity: 1;
   translate: -50% 0;
+}
+
+[data-tip].is-armed::after {
+  display: none;
 }
 
 .bar-actions [data-tip]:last-child:focus-visible::after,
@@ -855,11 +869,41 @@ svg.shot rect {
   font-weight: 500;
   color: var(--text-2);
   cursor: pointer;
-  transition: color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
 }
 
 .side-btn:active {
   transform: scale(0.97);
+}
+
+.side-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+
+.purge-armed {
+  display: none;
+}
+
+.side-btn[data-purge].is-armed {
+  min-height: 40px;
+  height: 40px;
+  padding: 0 14px 0 var(--s3);
+  gap: 6px;
+  background: var(--danger-fill);
+  color: var(--on-danger);
+  font-size: var(--text-md);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.side-btn[data-purge].is-armed .purge-idle {
+  display: none;
+}
+
+.side-btn[data-purge].is-armed .purge-armed {
+  display: inline;
 }
 
 .text {
@@ -984,6 +1028,12 @@ pre {
   overflow: visible;
 }
 
+.dock:has([data-purge].is-armed) {
+  width: auto;
+  min-width: 360px;
+  max-width: calc(100vw - 2 * var(--gutter));
+}
+
 .dock:not(:popover-open) {
   display: none;
 }
@@ -992,6 +1042,17 @@ pre {
   .dock {
     left: var(--gutter);
     width: auto;
+  }
+
+  .dock:has([data-purge].is-armed) {
+    min-width: 0;
+  }
+
+  .bulk:has([data-purge].is-armed) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 56px;
+    padding-block: 6px;
   }
 }
 
@@ -1044,6 +1105,7 @@ pre {
   white-space: nowrap;
 }
 
+.primary-btn,
 .danger-btn {
   display: inline-flex;
   align-items: center;
@@ -1054,23 +1116,51 @@ pre {
   padding: 0 14px 0 var(--s3);
   border: none;
   border-radius: var(--r-md);
-  background: var(--danger-fill);
-  color: var(--on-danger);
   font: inherit;
   font-size: var(--text-md);
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: opacity var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
 }
 
+.primary-btn {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.danger-btn {
+  background: var(--danger-fill);
+  color: var(--on-danger);
+}
+
+.primary-btn:active,
 .danger-btn:active {
   transform: scale(0.97);
 }
 
+.primary-btn:disabled,
 .danger-btn:disabled {
   opacity: 0.5;
   cursor: default;
   transform: none;
+}
+
+.icon-btn[data-purge].is-armed {
+  width: auto;
+  height: 40px;
+  padding: 0 14px 0 var(--s3);
+  gap: 6px;
+  border-radius: var(--r-md);
+  background: var(--danger-fill);
+  color: var(--on-danger);
+  font-size: var(--text-md);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.icon-btn[data-purge].is-armed .purge-armed {
+  display: inline;
 }
 
 .toast {
@@ -1137,24 +1227,34 @@ pre {
     text-decoration: underline;
   }
 
-  .icon-btn:hover,
+  .icon-btn:not(:disabled):hover,
   .text-btn:hover {
     background: var(--surface-2);
     color: var(--text);
     text-decoration: none;
   }
 
+  .icon-btn.danger:not(:disabled):hover {
+    color: var(--danger);
+  }
+
   .text-btn:hover {
     color: var(--accent-text);
   }
 
-  .side-btn:hover {
+  .side-btn:not(:disabled):hover {
     color: var(--text);
     text-decoration: none;
   }
 
-  .side-btn.danger:hover {
+  .side-btn.danger:not(:disabled):hover {
     color: var(--danger);
+  }
+
+  .icon-btn[data-purge].is-armed:not(:disabled):hover,
+  .side-btn[data-purge].is-armed:not(:disabled):hover {
+    background: var(--danger-fill);
+    color: var(--on-danger);
   }
 
   .cell-link:hover {
@@ -1278,6 +1378,7 @@ pre {
   .icon-btn:active,
   .side-btn:active,
   .text-btn:active,
+  .primary-btn:active,
   .danger-btn:active,
   .i-done {
     transform: none;

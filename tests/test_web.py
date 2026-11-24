@@ -1101,3 +1101,65 @@ def test_selection_mode_markup(env):
     assert "Delete</button>" in resp.text
     assert "style=" not in resp.text
 
+
+def test_trash_view_and_viewer_actions(env):
+    # empty trash renders "Trash is empty." and trash bulk bar without month headings
+    empty_resp = env.client.get("/?in=trash")
+    assert empty_resp.status_code == 200
+    assert "Trash is empty." in empty_resp.text
+    assert 'class="month"' not in empty_resp.text
+    assert "data-purge" in empty_resp.text
+    assert "style=" not in empty_resp.text
+
+    # delete two shots and backdate one to the final day so both "days left" and "Last day" are checked
+    env.client.post("/delete", json={"ids": [env.id1, env.id2]}, headers=SAME_ORIGIN)
+    import web
+    sha2 = env.conn.execute("SELECT sha256 FROM shots WHERE id = ?", (env.id2,)).fetchone()["sha256"]
+    sconn = db.connect(str(env.state_dir / "state.sqlite3"))
+    try:
+        with db.write(sconn):
+            sconn.execute(
+                "UPDATE deleted SET deleted_at = ? WHERE sha256 = ?",
+                (int(time.time()) - web.TRASH_SECONDS + 3600, sha2),
+            )
+    finally:
+        sconn.close()
+
+    trash_resp = env.client.get("/?in=trash")
+    assert trash_resp.status_code == 200
+    assert 'class="month"' not in trash_resp.text
+    assert "30 days left" in trash_resp.text
+    assert f'id="cap-{env.id2}" data-fallback="Last day">Last day</p>' in trash_resp.text
+    assert f'data-restore aria-label="Restore" aria-describedby="cap-{env.id1}" data-tip="Restore"' in trash_resp.text
+    assert 'data-select aria-label="Select to delete forever"' in trash_resp.text
+    assert "data-rename" not in trash_resp.text
+    assert "data-delete" not in trash_resp.text
+    assert "data-purge" in trash_resp.text
+    assert "Delete forever?" in trash_resp.text
+    assert "Restore</button>" in trash_resp.text
+    assert "style=" not in trash_resp.text
+
+    # title still takes precedence over days-left caption while data-fallback keeps days left
+    sha1 = env.conn.execute("SELECT sha256 FROM shots WHERE id = ?", (env.id1,)).fetchone()["sha256"]
+    sconn = db.connect(str(env.state_dir / "state.sqlite3"))
+    try:
+        with db.write(sconn):
+            sconn.execute("INSERT INTO titles (sha256, title, folded) VALUES (?, ?, ?)", (sha1, "Kept note", "kept note"))
+    finally:
+        sconn.close()
+    titled_trash = env.client.get("/?in=trash")
+    assert f'id="cap-{env.id1}" data-fallback="30 days left">Kept note</p>' in titled_trash.text
+
+    # viewer in trash shows Restore and Delete forever, no Rename or Delete
+    viewer_resp = env.client.get(f"/s/{env.id1}?in=trash")
+    assert viewer_resp.status_code == 200
+    assert 'data-back="/?in=trash"' in viewer_resp.text
+    assert "data-restore>" in viewer_resp.text
+    assert "Restore</button>" in viewer_resp.text
+    assert "data-purge>" in viewer_resp.text
+    assert "Delete forever" in viewer_resp.text
+    assert "data-rename" not in viewer_resp.text
+    assert "data-delete" not in viewer_resp.text
+    assert "Original</a>" in viewer_resp.text
+    assert "style=" not in viewer_resp.text
+

@@ -1,11 +1,87 @@
-// viewer interactions: copy text, inline rename, delete, plus Esc and empty-area click to close
+// viewer interactions: copy text, inline rename, delete, restore, purge, plus Esc and empty-area click to close
 import { announce, send } from "./lib.js";
 import { editTitle } from "./rename.js";
 import { toast } from "./toast.js";
 
 const areaControllers = new WeakMap();
 
-export function initViewer(root, { close, onDelete, onRename } = {}) {
+export function bindPurge(btn, { onPurge, signal } = {}) {
+  if (!btn) return { disarm: () => {} };
+  const baseLabel = btn.getAttribute("aria-label");
+  const dialog = btn.closest("dialog");
+  let timer = 0;
+
+  function disarm() {
+    clearTimeout(timer);
+    timer = 0;
+    if (!btn.classList.contains("is-armed")) return;
+    btn.classList.remove("is-armed");
+    if (baseLabel === null) btn.removeAttribute("aria-label");
+    else btn.setAttribute("aria-label", baseLabel);
+  }
+
+  btn.addEventListener(
+    "click",
+    () => {
+      if (btn.disabled) return;
+      if (btn.classList.contains("is-armed")) {
+        disarm();
+        onPurge?.();
+        return;
+      }
+      btn.classList.add("is-armed");
+      btn.setAttribute("aria-label", "Press again to delete forever");
+      announce("Press again to delete forever");
+      clearTimeout(timer);
+      timer = setTimeout(disarm, 4000);
+    },
+    { signal },
+  );
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (btn.classList.contains("is-armed") && !btn.contains(e.target)) disarm();
+    },
+    { signal },
+  );
+
+  if (dialog) {
+    // browsers fire cancel on the modal dialog on Esc, bypassing keydown preventDefault
+    dialog.addEventListener(
+      "cancel",
+      () => {
+        if (btn.classList.contains("is-armed")) disarm();
+      },
+      { signal },
+    );
+  } else {
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape" && btn.classList.contains("is-armed")) {
+          e.preventDefault();
+          disarm();
+        }
+      },
+      { capture: true, signal },
+    );
+  }
+
+  signal?.addEventListener("abort", disarm);
+  return { disarm };
+}
+
+function leaveWithToast(backUrl, text) {
+  try {
+    sessionStorage.setItem("shots.toast", text);
+  } catch {
+    // ignore storage errors when private mode blocks sessionStorage
+  }
+  location.href = backUrl;
+}
+
+export function initViewer(root, { close, onDelete, onRestore, onPurge, onRename } = {}) {
   const copyBtn = root.querySelector("[data-copy]");
   if (copyBtn) {
     let timer = 0;
@@ -70,6 +146,49 @@ export function initViewer(root, { close, onDelete, onRename } = {}) {
   areaControllers.get(area)?.abort();
   const ac = new AbortController();
   areaControllers.set(area, ac);
+
+  const restoreBtn = root.querySelector("[data-restore]");
+  const purgeBtn = root.querySelector("[data-purge]");
+  if (restoreBtn) {
+    restoreBtn.addEventListener("click", async () => {
+      restoreBtn.disabled = true;
+      if (purgeBtn) purgeBtn.disabled = true;
+      const id = Number(root.dataset.id);
+      const res = await send("POST", "/restore", { ids: [id] });
+      if (!res.ok) {
+        restoreBtn.disabled = false;
+        if (purgeBtn) purgeBtn.disabled = false;
+        toast(`Couldn't restore: ${res.error}`);
+        return;
+      }
+      if (onRestore) {
+        onRestore(res.data);
+        return;
+      }
+      leaveWithToast(root.dataset.back, "Restored");
+    });
+  }
+
+  bindPurge(purgeBtn, {
+    signal: ac.signal,
+    onPurge: async () => {
+      purgeBtn.disabled = true;
+      if (restoreBtn) restoreBtn.disabled = true;
+      const id = Number(root.dataset.id);
+      const res = await send("POST", "/purge", { ids: [id] });
+      if (!res.ok) {
+        purgeBtn.disabled = false;
+        if (restoreBtn) restoreBtn.disabled = false;
+        toast(`Couldn't delete: ${res.error}`);
+        return;
+      }
+      if (onPurge) {
+        onPurge(res.data);
+        return;
+      }
+      leaveWithToast(root.dataset.back, "Deleted forever");
+    },
+  });
 
   const stage = root.querySelector(".stage");
   const isEmpty = (target) =>
