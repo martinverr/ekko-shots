@@ -426,7 +426,8 @@ preview?.addEventListener("click", (e) => {
 
 preview?.addEventListener("cancel", (e) => {
   e.preventDefault();
-  // Esc disarms Delete forever before closing the preview
+  // Esc disarms Delete forever before closing the preview; this relies on cancel firing before
+  // bindPurge's own Esc handler disarms the button, which holds in Chromium (checked in the browser suite)
   if (preview.querySelector("[data-purge].is-armed")) return;
   closePreview();
 });
