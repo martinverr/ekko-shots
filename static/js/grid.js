@@ -70,6 +70,8 @@ function enterSelection(id) {
   targetCell.querySelector(".pick")?.focus({ preventScroll: true });
 }
 
+let keepScroll = null;
+
 function leaveSelection({ refocus = true, pop = true } = {}) {
   if (!main?.classList.contains("is-selecting")) return;
   const targetId = lastToggledId;
@@ -87,7 +89,11 @@ function leaveSelection({ refocus = true, pop = true } = {}) {
     cell.querySelector(".cell-link")?.removeAttribute("tabindex");
   }
   if (bulk) bulk.hidden = true;
-  if (pop && history.state?.selecting) history.back();
+  if (pop && history.state?.selecting) {
+    // going back to the mode's entry would restore the scroll it was entered at
+    keepScroll = scrollY;
+    history.back();
+  }
   if (refocus && targetId) {
     main.querySelector(`.cell[data-id="${targetId}"] .cell-link`)?.focus({ preventScroll: true });
   }
@@ -353,6 +359,11 @@ window.addEventListener("popstate", (e) => {
   }
   if (!e.state?.selecting && main?.classList.contains("is-selecting")) {
     leaveSelection({ refocus: true, pop: false });
+  }
+  if (keepScroll !== null) {
+    const y = keepScroll;
+    keepScroll = null;
+    requestAnimationFrame(() => scrollTo({ top: y, behavior: "instant" }));
   }
 });
 
