@@ -35,6 +35,7 @@ function open(nextMode) {
   if (!panel || !btn || isBlocked()) return;
   clearTimers();
   mode = nextMode;
+  panel.inert = false;
   panel.classList.add("is-open");
   btn.setAttribute("aria-expanded", "true");
   if (scrim) scrim.hidden = nextMode !== "pinned";
@@ -57,9 +58,13 @@ function close({ refocus = false } = {}) {
     // drop :focus-within when closing by pointer or scrim so the panel does not stay pinned open
     document.activeElement.blur();
   }
+  // closed, the panel leaves the tab order: with JavaScript the bar button is the way in
+  panel.inert = true;
 }
 
 if (panel && btn) {
+  // without JavaScript nothing sets this, so Tab still reaches the entries through :focus-within
+  panel.inert = true;
   btn.addEventListener("click", () => {
     if (mode === "pinned") close();
     else open("pinned");
