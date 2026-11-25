@@ -305,10 +305,14 @@ def test_viewer_script_served(env):
         "/static/js/rename.js",
         "/static/js/grid.js",
         "/static/js/filters.js",
+        "/static/js/add.js",
+        "/static/js/tray.js",
     ):
         r = env.client.get(path)
         assert r.status_code == 200
         assert r.headers["cache-control"] == "private, no-cache"
+
+    assert env.client.get("/static/upload.js").status_code == 404
 
 
 def test_security_headers_and_no_store(env):
@@ -396,11 +400,14 @@ SAME_ORIGIN = {"origin": "http://testserver"}
 
 def test_home_has_add_and_month_headings(env):
     resp = env.client.get("/")
-    assert '<input class="visually-hidden" id="add" type="file" multiple' in resp.text
-    assert '<label class="icon-btn" for="add" aria-label="Add files" data-tip="Add files">' in resp.text
+    assert '<button class="icon-btn" type="button" popovertarget="add-box" aria-label="Add files" data-tip="Add files">' in resp.text
+    assert '<div class="add-box float" id="add-box" popover>' in resp.text
+    assert '<input class="visually-hidden" id="add-input" type="file" multiple autofocus' in resp.text
+    assert "application/pdf" in resp.text
     assert 'href="#i-image-plus"' in resp.text
-    assert '<script src="/static/upload.js" defer></script>' in resp.text
+    assert '<script type="module" src="/static/js/add.js"></script>' in resp.text
     assert '<script type="module" src="/static/js/theme.js"></script>' in resp.text
+    assert "upload.js" not in resp.text
     # every shot of the fixture is from January 1970: one heading for all of them
     assert resp.text.count('<h2 class="month" id="m-1970-01">January 1970</h2>') == 1
     assert f'data-id="{env.id1}" data-kind="image"' in resp.text
@@ -502,7 +509,7 @@ def test_upload_needs_access(env, monkeypatch):
     client = TestClient(web.app, raise_server_exceptions=False)
 
     assert client.post("/upload", content=PNG, headers=SAME_ORIGIN).status_code == 403
-    assert client.get("/static/upload.js").status_code == 403
+    assert client.get("/static/js/add.js").status_code == 403
     good = SAME_ORIGIN | {"cf-access-jwt-assertion": make_token()}
     assert client.post("/upload", content=PNG, headers=good).status_code == 201
 

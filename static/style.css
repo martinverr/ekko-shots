@@ -257,14 +257,9 @@ a {
   color: var(--danger);
 }
 
-.icon-btn[aria-expanded="true"] {
+.icon-btn[aria-expanded="true"],
+body:has(#add-box:popover-open) [popovertarget="add-box"] {
   background: var(--surface-2);
-}
-
-/* the file input is hidden, so its focus ring goes on the label that stands for it */
-#add:focus-visible + .icon-btn {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 
 .i-sun {
@@ -347,8 +342,7 @@ a {
   }
 }
 
-[data-tip]:focus-visible::after,
-#add:focus-visible + [data-tip]::after {
+[data-tip]:focus-visible::after {
   opacity: 1;
   translate: -50% 0;
 }
@@ -833,27 +827,95 @@ svg.shot {
   min-height: 44px;
 }
 
-/* shown while files are dragged over the window */
-.drop {
+/* Add box popover */
+.add-box {
   position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  inset: 72px auto auto auto;
+  right: max(var(--gutter), calc((100vw - var(--page)) / 2 + var(--gutter)));
+  width: 360px;
+  margin: 0;
+  padding: var(--s3);
+  border: 0;
+  color: var(--text);
+  transform-origin: top right;
   opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 150ms var(--ease-out), visibility 150ms;
+  transform: scale(0.96);
+  transition:
+    opacity 120ms var(--ease-out),
+    transform 120ms var(--ease-out),
+    overlay 120ms var(--ease-out) allow-discrete,
+    display 120ms var(--ease-out) allow-discrete;
 }
 
-.dragging .drop {
+.add-box:popover-open {
   opacity: 1;
-  visibility: visible;
+  transform: scale(1);
+  transition-duration: 180ms;
+}
+
+@starting-style {
+  .add-box:popover-open {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (max-width: 639px) {
+  .add-box {
+    left: var(--gutter);
+    right: var(--gutter);
+    width: auto;
+  }
+}
+
+.zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  height: 200px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  outline: 1.5px dashed var(--border-strong);
+  outline-offset: -1.5px;
+  cursor: pointer;
+  text-align: center;
+  transition:
+    background-color var(--dur-fast) ease,
+    outline-color var(--dur-fast) ease;
+}
+
+.zone .i {
+  color: var(--muted);
+  margin-bottom: var(--s2);
+  transition: color var(--dur-fast) ease;
+}
+
+.zone b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.zone span {
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--accent-text);
+}
+
+#add-input:focus-visible + .zone {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+body.dragging .zone {
+  background: var(--accent-soft);
+  outline-color: var(--accent);
+}
+
+body.dragging .zone .i {
+  color: var(--accent);
 }
 
 /* viewer: stacked on a phone */
@@ -1536,6 +1598,8 @@ pre {
   .filters,
   .filters.is-open,
   .filters:focus-within,
+  .add-box,
+  .add-box:popover-open,
   .icon-btn:active,
   .side-btn:active,
   .text-btn:active,
@@ -1547,8 +1611,7 @@ pre {
 
   [data-tip]::after,
   [data-tip]:hover::after,
-  [data-tip]:focus-visible::after,
-  #add:focus-visible + [data-tip]::after {
+  [data-tip]:focus-visible::after {
     translate: -50% 0;
   }
 
@@ -1578,6 +1641,10 @@ pre {
     .bulk:not([hidden]),
     .toast:not([hidden]) {
       translate: none;
+    }
+
+    .add-box:popover-open {
+      transform: none;
     }
 
     .preview[open]:not(.is-swapping) .viewer {

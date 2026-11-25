@@ -2,8 +2,8 @@
 {% from "macros.html" import icon %}
 {% block page %}home{% endblock %}
 {% block head %}
-<script src="/static/upload.js" defer></script>
 <script type="module" src="/static/js/theme.js"></script>
+<script type="module" src="/static/js/add.js"></script>
 <script type="module" src="/static/js/grid.js"></script>
 <script type="module" src="/static/js/filters.js"></script>
 {% endblock %}
@@ -21,8 +21,7 @@
     {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
   </form>
   <div class="bar-actions">
-    <input class="visually-hidden" id="add" type="file" multiple accept="image/png,image/jpeg,image/webp" aria-label="Add files">
-    <label class="icon-btn" for="add" aria-label="Add files" data-tip="Add files">{{ icon('image-plus') }}</label>
+    <button class="icon-btn" type="button" popovertarget="add-box" aria-label="Add files" data-tip="Add files">{{ icon('image-plus') }}</button>
     <button class="icon-btn" type="button" id="theme" aria-label="Dark theme" data-tip="Dark theme" aria-pressed="{{ 'true' if theme == 'dark' else 'false' }}">{{ icon('moon', 'i-moon') }}{{ icon('sun', 'i-sun') }}</button>
   </div>
 </header>
@@ -97,7 +96,15 @@
   {% endif %}
   </div>
 </main>
-<div class="drop" aria-hidden="true">Drop to add</div>
+<div class="add-box float" id="add-box" popover>
+  <input class="visually-hidden" id="add-input" type="file" multiple autofocus
+         accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,.md,.txt">
+  <label class="zone" for="add-input">
+    {{ icon('image-plus', 'i-lg') }}
+    <b>Drop files here</b>
+    <span>or choose files</span>
+  </label>
+</div>
 <dialog id="preview" class="preview" aria-label="Preview"></dialog>
 {% endblock %}
 {% block dock_slot %}
