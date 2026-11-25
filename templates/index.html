@@ -124,3 +124,20 @@
 </div>
 {% endif %}
 {% endblock %}
+{% block dock_tray %}
+<section class="tray float" id="tray" aria-label="Uploads" hidden>
+  <header class="tray-head">
+    <p class="tray-sum"></p>
+    <button class="icon-btn" type="button" data-collapse aria-expanded="true" aria-controls="tray-rows" aria-label="Hide list" data-tip="Hide list" data-tip-pos="above">{{ icon('chevron-down') }}</button>
+    <button class="icon-btn" type="button" data-close aria-label="Close" data-tip="Close" data-tip-pos="above" hidden>{{ icon('x') }}</button>
+  </header>
+  <ul class="tray-rows" id="tray-rows"></ul>
+</section>
+<template id="t-tray-row">
+  <li><a class="tray-row" data-state="queued">
+    <span class="tray-pv">{{ icon('image') }}{{ icon('file-text', 'i-doc') }}<img alt="" hidden></span>
+    <span class="tray-main"><span class="tray-name"></span><span class="tray-state"></span><span class="tray-progress"><i></i></span></span>
+    <span class="tray-icon">{{ icon('loader', 'i-spin') }}{{ icon('check', 'i-ok') }}{{ icon('alert', 'i-err') }}</span>
+  </a></li>
+</template>
+{% endblock %}

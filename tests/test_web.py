@@ -454,37 +454,74 @@ def test_static_cache_control(env):
 def test_upload_stores_the_image_under_uploads(env):
     resp = env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": "Schermata%20del%20gioved%C3%AC.png"})
     assert resp.status_code == 201
-    assert resp.text == "Schermata del giovedì.png"
-    assert (env.originals_dir / "uploads" / resp.text).read_bytes() == PNG
+    assert resp.json() == {
+        "name": "Schermata del giovedì.png",
+        "path": "uploads/Schermata del giovedì.png",
+        "kind": "image",
+        "restored": False,
+    }
+    assert (env.originals_dir / "uploads" / "Schermata del giovedì.png").read_bytes() == PNG
     # nothing half-written is left behind
-    assert [p.name for p in (env.originals_dir / "uploads").iterdir()] == [resp.text]
+    assert [p.name for p in (env.originals_dir / "uploads").iterdir()] == ["Schermata del giovedì.png"]
 
 
 def test_upload_name_cannot_leave_the_folder_and_follows_the_content(env):
     jpeg = b"\xff\xd8\xff\xe0" + b"pixels"
     resp = env.client.post("/upload", content=jpeg, headers=SAME_ORIGIN | {"x-filename": "..%2F..%2Fevil%3Cb%3E.png"})
     assert resp.status_code == 201
-    assert resp.text == "evil_b_.jpg"
+    assert resp.json() == {
+        "name": "evil_b_.jpg",
+        "path": "uploads/evil_b_.jpg",
+        "kind": "image",
+        "restored": False,
+    }
     assert (env.originals_dir / "uploads" / "evil_b_.jpg").exists()
     assert not (env.originals_dir.parent / "evil_b_.jpg").exists()
 
     webp = b"RIFF\x00\x00\x00\x00WEBPVP8 "
-    assert env.client.post("/upload", content=webp, headers=SAME_ORIGIN | {"x-filename": "C%3A%5Cshots%5Cwin.webp"}).text == "win.webp"
+    assert env.client.post("/upload", content=webp, headers=SAME_ORIGIN | {"x-filename": "C%3A%5Cshots%5Cwin.webp"}).json()["name"] == "win.webp"
     # no name at all, then the same name again
-    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).text == "screenshot.png"
-    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).text == "screenshot-2.png"
-    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": ".hidden.png"}).text == "hidden.png"
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).json()["name"] == "screenshot.png"
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).json()["name"] == "screenshot-2.png"
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": ".hidden.png"}).json()["name"] == "hidden.png"
 
 
-def test_upload_refuses_what_is_not_an_image_or_too_large(env, monkeypatch):
-    resp = env.client.post("/upload", content=b"<svg onload=alert(1)>", headers=SAME_ORIGIN | {"x-filename": "a.png"})
-    assert resp.status_code == 400
+def test_upload_kinds_limits_and_index_collision(env, monkeypatch):
+    # PDF and text extensions follow content, .md is kept
+    r_pdf = env.client.post("/upload", content=b"%PDF-1.4\nbody", headers=SAME_ORIGIN | {"x-filename": "report.png"})
+    assert r_pdf.status_code == 201
+    assert r_pdf.json() == {"name": "report.pdf", "path": "uploads/report.pdf", "kind": "pdf", "restored": False}
+    assert (env.originals_dir / "uploads" / "report.pdf").read_bytes() == b"%PDF-1.4\nbody"
+
+    r_txt = env.client.post("/upload", content=b"<svg onload=alert(1)>", headers=SAME_ORIGIN | {"x-filename": "a.png"})
+    assert r_txt.status_code == 201
+    assert r_txt.json() == {"name": "a.txt", "path": "uploads/a.txt", "kind": "text", "restored": False}
+    assert (env.originals_dir / "uploads" / "a.txt").read_bytes() == b"<svg onload=alert(1)>"
+
+    r_md = env.client.post("/upload", content=b"# Heading\nbody", headers=SAME_ORIGIN | {"x-filename": "notes.md"})
+    assert r_md.status_code == 201
+    assert r_md.json() == {"name": "notes.md", "path": "uploads/notes.md", "kind": "text", "restored": False}
+    assert (env.originals_dir / "uploads" / "notes.md").read_bytes() == b"# Heading\nbody"
+
+    # binary non-image/non-PDF and empty body are refused with 400
+    assert env.client.post("/upload", content=b"\x00\x01\x02\x03", headers=SAME_ORIGIN | {"x-filename": "bin.png"}).status_code == 400
+    assert env.client.post("/upload", content=b"\xff\xfe\xfd", headers=SAME_ORIGIN | {"x-filename": "bad.txt"}).status_code == 400
     assert env.client.post("/upload", content=b"", headers=SAME_ORIGIN).status_code == 400
 
+    # name skips a path that exists only in the index
+    insert_shot(env.conn, path="uploads/indexed.png", taken_at=9800, lines=[])
+    r_idx = env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": "indexed.png"})
+    assert r_idx.status_code == 201
+    assert r_idx.json() == {"name": "indexed-2.png", "path": "uploads/indexed-2.png", "kind": "image", "restored": False}
+
+    # per-kind size limits return 413
     import web
-    monkeypatch.setattr(web, "MAX_UPLOAD", 10)
+    monkeypatch.setattr(web, "MAX_UPLOAD", {"image": 10, "pdf": 15, "text": 5})
     assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).status_code == 413
-    assert not (env.originals_dir / "uploads").exists() or not list((env.originals_dir / "uploads").iterdir())
+    assert env.client.post("/upload", content=b"%PDF-1.4\n1234567", headers=SAME_ORIGIN).status_code == 413
+    assert env.client.post("/upload", content=b"%PDF-1.4\n123456", headers=SAME_ORIGIN).status_code == 201
+    assert env.client.post("/upload", content=b"123456", headers=SAME_ORIGIN).status_code == 413
+    assert env.client.post("/upload", content=b"12345", headers=SAME_ORIGIN).status_code == 201
 
 
 def test_upload_needs_the_same_origin(env):
@@ -1268,5 +1305,54 @@ def test_filter_pagination_keeps_kind_and_in(env):
     assert rt.status_code == 200
     pag_t = rt.text.split('<nav class="pagination">', 1)[1].split("</nav>", 1)[0]
     assert 'href="/?page=1&amp;in=trash&amp;kind=pdf"' in pag_t
+
+
+def test_status_endpoint_states_order_and_validation(env):
+    id_txt = insert_shot(env.conn, path="uploads/note.txt", taken_at=9801, lines=["a", "b"], width=0, height=0, kind="text")
+    id_pdf = insert_shot(env.conn, path="uploads/doc.pdf", taken_at=9802, lines=["one"], width=0, height=0, kind="pdf", pages=3)
+    id_bad_pdf = insert_shot(env.conn, path="uploads/bad.pdf", taken_at=9803, lines=[], width=0, height=0, kind="pdf", pages=0)
+    # trashed item must answer waiting
+    env.client.post("/delete", json={"ids": [env.id2]}, headers=SAME_ORIGIN)
+
+    paths = [
+        "uploads/missing.png",
+        "uploads/note.txt",
+        "broken.png",
+        "sub/shot2.png",
+        "uploads/bad.pdf",
+        "uploads/doc.pdf",
+        "shot1.png",
+    ]
+    resp = env.client.get("/status", params=[("path", p) for p in paths])
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+    assert resp.json() == {
+        "items": [
+            {"path": "uploads/missing.png", "state": "waiting"},
+            {"path": "uploads/note.txt", "state": "read", "id": id_txt, "kind": "text", "lines": 2},
+            {"path": "broken.png", "state": "unreadable", "id": env.id3},
+            {"path": "sub/shot2.png", "state": "waiting"},
+            {"path": "uploads/bad.pdf", "state": "unreadable", "id": id_bad_pdf},
+            {"path": "uploads/doc.pdf", "state": "read", "id": id_pdf, "kind": "pdf", "lines": 1},
+            {"path": "shot1.png", "state": "read", "id": env.id1, "kind": "image", "lines": 2},
+        ]
+    }
+
+    assert env.client.get("/status").status_code == 400
+    assert env.client.get("/status", params=[("path", f"p{i}") for i in range(61)]).status_code == 400
+    assert env.client.get("/status", params={"path": "a" * 301}).status_code == 400
+    assert env.client.get("/status", params={"path": "a" * 300}).status_code == 200
+
+
+def test_home_has_tray_markup(env):
+    resp = env.client.get("/")
+    assert resp.status_code == 200
+    assert '<section class="tray float" id="tray" aria-label="Uploads" hidden>' in resp.text
+    assert '<ul class="tray-rows" id="tray-rows"></ul>' in resp.text
+    assert '<template id="t-tray-row">' in resp.text
+    assert "data-collapse" in resp.text
+    assert "data-close" in resp.text
+    assert "style=" not in resp.text
+
 
 
