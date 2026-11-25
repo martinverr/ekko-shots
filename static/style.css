@@ -351,6 +351,16 @@ body:has(#add-box:popover-open) [popovertarget="add-box"] {
   display: none;
 }
 
+/* a button whose panel is already open has nothing to tell, and its tip would sit under the panel */
+[data-tip][aria-expanded="true"]::after,
+[data-tip][aria-expanded="true"]:hover::after,
+[data-tip][aria-expanded="true"]:focus-visible::after,
+body:has(#add-box:popover-open) [popovertarget="add-box"][data-tip]::after,
+body:has(#add-box:popover-open) [popovertarget="add-box"][data-tip]:hover::after,
+body:has(#add-box:popover-open) [popovertarget="add-box"][data-tip]:focus-visible::after {
+  opacity: 0;
+}
+
 .filter-btn[data-tip]:focus-visible::after,
 .bar-actions [data-tip]:last-child:focus-visible::after,
 .close[data-tip]:focus-visible::after,
@@ -482,21 +492,9 @@ main {
   padding: var(--s2) var(--gutter) 120px;
 }
 
-.status,
 .empty {
   color: var(--text-2);
   padding: 8px 0 16px;
-}
-
-.status {
-  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
-}
-
-@starting-style {
-  .status {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
 }
 
 .grid {
@@ -1634,10 +1632,6 @@ pre {
   }
 
   @starting-style {
-    .status {
-      transform: none;
-    }
-
     .bulk:not([hidden]),
     .toast:not([hidden]) {
       translate: none;

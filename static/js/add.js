@@ -51,6 +51,8 @@ addEventListener("dragenter", (e) => {
   if (depth === 1 && addBox && !addBox.matches(":popover-open")) {
     openedByDrag = true;
     addBox.showPopover();
+    // the focus ring on top of the drag highlight reads as a heavy border: the outline alone is enough
+    addBox.querySelector("#add-input")?.blur();
   }
   document.body.classList.add("dragging");
 });
