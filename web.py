@@ -382,6 +382,54 @@ def index(
     newer_url = page_url(q, kind_val, trash, page - 1) if page > 1 else None
     older_url = page_url(q, kind_val, trash, page + 1) if has_more else None
 
+    counts = search.kind_counts(conn) if not q else None
+    filters = [
+        {
+            "key": "all",
+            "label": "All",
+            "icon": "layout-grid",
+            "href": page_url(q),
+            "count": counts["all"] if counts is not None else None,
+            "active": kind_val is None and not trash,
+        },
+        {
+            "key": "image",
+            "label": "Images",
+            "icon": "image",
+            "href": page_url(q, "image", trash),
+            "count": counts["image"] if counts is not None else None,
+            "active": kind_val == "image",
+        },
+        {
+            "key": "text",
+            "label": "Text",
+            "icon": "text",
+            "href": page_url(q, "text", trash),
+            "count": counts["text"] if counts is not None else None,
+            "active": kind_val == "text",
+        },
+        {
+            "key": "pdf",
+            "label": "PDF",
+            "icon": "file-text",
+            "href": page_url(q, "pdf", trash),
+            "count": counts["pdf"] if counts is not None else None,
+            "active": kind_val == "pdf",
+        },
+        {
+            "key": "trash",
+            "label": "Trash",
+            "icon": "trash",
+            "href": page_url(q, kind_val, not trash),
+            "count": counts["trash"] if counts is not None else None,
+            "active": trash,
+        },
+    ]
+    # trash takes precedence on the chip so the user still sees they are viewing the trash
+    active_filter = next((f for f in filters if f["key"] == "trash" and f["active"]), None)
+    if active_filter is None:
+        active_filter = next((f for f in filters if f["key"] == kind_val and f["active"]), None)
+
     return templates.TemplateResponse(
         request,
         "index.html",
@@ -389,6 +437,8 @@ def index(
             "q": q,
             "kind": kind_val,
             "trash": trash,
+            "filters": filters,
+            "active_filter": active_filter,
             "shots": items,
             "newer_url": newer_url,
             "older_url": older_url,

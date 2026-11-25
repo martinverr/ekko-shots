@@ -5,13 +5,20 @@
 <script src="/static/upload.js" defer></script>
 <script type="module" src="/static/js/theme.js"></script>
 <script type="module" src="/static/js/grid.js"></script>
+<script type="module" src="/static/js/filters.js"></script>
 {% endblock %}
 {% block content %}
 {% set theme = request.cookies.get('theme') %}
+{% set filter_tip = 'Filter: ' ~ active_filter.label if active_filter else 'Filter' %}
 <header class="bar">
+  <button class="icon-btn filter-btn{% if active_filter %} is-active{% endif %}" type="button" aria-label="{{ filter_tip }}" aria-expanded="false" aria-controls="filters" data-tip="{{ filter_tip }}">
+    {% if active_filter %}{{ icon(active_filter.icon) }}<span>{{ active_filter.label }}</span>{% else %}{{ icon('list-filter') }}{% endif %}
+  </button>
   <form class="search" action="/" method="get" role="search">
     {{ icon('search') }}
     <input type="search" name="q" value="{{ q }}" aria-label="Search" placeholder="Search"{% if not q %} autofocus{% endif %}>
+    {% if trash %}<input type="hidden" name="in" value="trash">{% endif %}
+    {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
   </form>
   <div class="bar-actions">
     <input class="visually-hidden" id="add" type="file" multiple accept="image/png,image/jpeg,image/webp" aria-label="Add files">
@@ -19,6 +26,18 @@
     <button class="icon-btn" type="button" id="theme" aria-label="Dark theme" data-tip="Dark theme" aria-pressed="{{ 'true' if theme == 'dark' else 'false' }}">{{ icon('moon', 'i-moon') }}{{ icon('sun', 'i-sun') }}</button>
   </div>
 </header>
+<nav class="filters float" id="filters" aria-label="Filter">
+  <ul>
+    {% for f in filters %}
+    <li{% if f.key == 'trash' %} class="filters-trash"{% endif %}>
+      <a class="filter" href="{{ f.href }}"{% if f.active %} aria-current="page"{% endif %}>
+        {{ icon(f.icon) }}<span class="filter-label">{{ f.label }}</span>{% if f.count is not none %}<span class="filter-count">{{ f.count }}</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</nav>
+<div class="filters-scrim" hidden></div>
 <main>
   <h1 class="visually-hidden">Shots</h1>
   <p class="status" id="status" role="status" hidden></p>

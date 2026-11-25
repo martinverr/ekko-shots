@@ -299,7 +299,13 @@ def test_viewer_script_served(env):
     assert 'announce("Copied")' in resp.text
     assert 'announce("Copy failed")' in resp.text
 
-    for path in ("/static/js/lib.js", "/static/js/toast.js", "/static/js/rename.js", "/static/js/grid.js"):
+    for path in (
+        "/static/js/lib.js",
+        "/static/js/toast.js",
+        "/static/js/rename.js",
+        "/static/js/grid.js",
+        "/static/js/filters.js",
+    ):
         r = env.client.get(path)
         assert r.status_code == 200
         assert r.headers["cache-control"] == "private, no-cache"
@@ -1162,4 +1168,98 @@ def test_trash_view_and_viewer_actions(env):
     assert "data-delete" not in viewer_resp.text
     assert "Original</a>" in viewer_resp.text
     assert "style=" not in viewer_resp.text
+
+
+def test_filter_panel_entries_counts_and_active(env):
+    insert_shot(env.conn, path="note.txt", taken_at=9700, lines=["invoice line"], width=0, height=0, kind="text")
+    insert_shot(env.conn, path="doc.pdf", taken_at=9701, lines=["invoice pdf"], width=0, height=0, kind="pdf", pages=2)
+    env.client.post("/delete", json={"ids": [env.id3]}, headers=SAME_ORIGIN)
+
+    r_home = env.client.get("/?page=2")
+    assert r_home.status_code == 200
+    assert '<script type="module" src="/static/js/filters.js"></script>' in r_home.text
+    assert '<nav class="filters float" id="filters" aria-label="Filter">' in r_home.text
+    assert '<div class="filters-scrim" hidden></div>' in r_home.text
+    assert 'class="icon-btn filter-btn"' in r_home.text
+    assert 'aria-label="Filter"' in r_home.text
+    assert 'aria-controls="filters"' in r_home.text
+    assert 'aria-expanded="false"' in r_home.text
+
+    nav = r_home.text.split('<nav class="filters float"', 1)[1].split("</nav>", 1)[0]
+    p_all = nav.index(">All<")
+    p_img = nav.index(">Images<")
+    p_txt = nav.index(">Text<")
+    p_pdf = nav.index(">PDF<")
+    p_trash = nav.index(">Trash<")
+    assert p_all < p_img < p_txt < p_pdf < p_trash
+
+    # counts present without q: 5 visible total (3 images including outside, 1 text, 1 pdf), 1 in trash
+    assert '<a class="filter" href="/" aria-current="page">' in nav
+    assert '<span class="filter-label">All</span><span class="filter-count">5</span>' in nav
+    assert '<span class="filter-label">Images</span><span class="filter-count">3</span>' in nav
+    assert '<span class="filter-label">Text</span><span class="filter-count">1</span>' in nav
+    assert '<span class="filter-label">PDF</span><span class="filter-count">1</span>' in nav
+    assert '<span class="filter-label">Trash</span><span class="filter-count">1</span>' in nav
+    assert "style=" not in r_home.text
+
+    # with q: counts absent, hrefs keep q and drop page
+    r_q = env.client.get("/?q=invoice&page=2")
+    assert r_q.status_code == 200
+    nav_q = r_q.text.split('<nav class="filters float"', 1)[1].split("</nav>", 1)[0]
+    assert 'class="filter-count"' not in nav_q
+    assert 'href="/?q=invoice"' in nav_q
+    assert 'href="/?kind=image&amp;q=invoice"' in nav_q
+    assert 'href="/?kind=text&amp;q=invoice"' in nav_q
+    assert 'href="/?kind=pdf&amp;q=invoice"' in nav_q
+    assert 'href="/?in=trash&amp;q=invoice"' in nav_q
+
+    # ?kind=pdf&q=invoice: PDF active, button reads "Filter: PDF", search keeps kind
+    r_pdf = env.client.get("/?kind=pdf&q=invoice")
+    assert r_pdf.status_code == 200
+    assert 'class="icon-btn filter-btn is-active"' in r_pdf.text
+    assert 'aria-label="Filter: PDF"' in r_pdf.text
+    assert '<span>PDF</span>' in r_pdf.text
+    form_pdf = r_pdf.text.split('<form class="search"', 1)[1].split("</form>", 1)[0]
+    assert '<input type="hidden" name="kind" value="pdf">' in form_pdf
+    assert 'name="in"' not in form_pdf
+    nav_pdf = r_pdf.text.split('<nav class="filters float"', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?kind=pdf&amp;q=invoice" aria-current="page"' in nav_pdf
+    assert 'href="/?q=invoice" aria-current="page"' not in nav_pdf
+
+    # ?in=trash&kind=pdf&q=invoice: Trash toggle drops in, kind keeps in, form carries both
+    r_trash_pdf = env.client.get("/?in=trash&kind=pdf&q=invoice")
+    assert r_trash_pdf.status_code == 200
+    assert 'aria-label="Filter: Trash"' in r_trash_pdf.text
+    assert '<span>Trash</span>' in r_trash_pdf.text
+    form_tp = r_trash_pdf.text.split('<form class="search"', 1)[1].split("</form>", 1)[0]
+    assert '<input type="hidden" name="in" value="trash">' in form_tp
+    assert '<input type="hidden" name="kind" value="pdf">' in form_tp
+    nav_tp = r_trash_pdf.text.split('<nav class="filters float"', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?in=trash&amp;kind=pdf&amp;q=invoice" aria-current="page"' in nav_tp
+    assert 'href="/?kind=pdf&amp;q=invoice" aria-current="page"' in nav_tp
+    assert 'href="/?q=invoice" aria-current="page"' not in nav_tp
+
+
+def test_filter_pagination_keeps_kind_and_in(env):
+    ids = []
+    for i in range(65):
+        ids.append(insert_shot(env.conn, path=f"doc_{i}.pdf", taken_at=5000 + i, lines=[], kind="pdf", pages=1))
+
+    r1 = env.client.get("/?kind=pdf")
+    assert r1.status_code == 200
+    pag1 = r1.text.split('<nav class="pagination">', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?page=2&amp;kind=pdf"' in pag1
+
+    r2 = env.client.get("/?page=2&kind=pdf")
+    assert r2.status_code == 200
+    pag2 = r2.text.split('<nav class="pagination">', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?page=1&amp;kind=pdf"' in pag2
+
+    # trash pagination preserves both in=trash and kind=pdf
+    env.client.post("/delete", json={"ids": ids}, headers=SAME_ORIGIN)
+    rt = env.client.get("/?in=trash&kind=pdf&page=2")
+    assert rt.status_code == 200
+    pag_t = rt.text.split('<nav class="pagination">', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?page=1&amp;in=trash&amp;kind=pdf"' in pag_t
+
 
