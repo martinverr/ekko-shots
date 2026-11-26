@@ -27,6 +27,10 @@ def backup(
 ) -> Path | None:
     """Back up source into dest if its SQL dump changed, keeping the newest copies."""
     source, dest = Path(source), Path(dest)
+    # web creates it on first start: until prod has run once there is nothing to copy
+    if not source.is_file():
+        print("no state database yet")
+        return None
     dest.mkdir(parents=True, exist_ok=True)
     partial = dest / ".state.partial"
     partial.unlink(missing_ok=True)

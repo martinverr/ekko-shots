@@ -109,3 +109,10 @@ def test_corrupt_source_exits_1_and_leaves_no_partial(tmp_path):
     assert exc.value.code
     assert not (dest / ".state.partial").exists()
     assert list(dest.glob("state-*.sqlite3")) == []
+
+
+def test_no_state_database_yet_is_not_an_error(tmp_path, capsys):
+    assert backup(source=tmp_path / "missing.sqlite3", dest=tmp_path / "out") is None
+    assert "no state database yet" in capsys.readouterr().out
+    assert not (tmp_path / "out").exists()
+
