@@ -209,6 +209,7 @@ function pauseHideTimer() {
   hideRemaining = Math.max(0, hideRemaining - (Date.now() - hideStartedAt));
 }
 
+// only reachable with nothing in flight (the × is hidden while busy), so no poll is left without an owner
 function closeTray() {
   clearHideTimer();
   hideRemaining = 0;
@@ -400,7 +401,8 @@ function uploadOne(item) {
           // ignore malformed URL
         }
       }
-      const msg = (xhr.responseText || "").trim();
+      // an error page can be long: keep the row and its announcement readable
+      const msg = (xhr.responseText || "").trim().slice(0, 120);
       resolve({ ok: false, error: msg || `Upload failed (${xhr.status})` });
     };
 
