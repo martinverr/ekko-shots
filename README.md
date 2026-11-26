@@ -1,33 +1,60 @@
 # shots
 
-Find a phone screenshot again by typing words it contains.
+Find a screenshot, note or PDF again by typing words it contains.
 
-The phone's sync app uploads the Screenshots folder over WebDAV; a worker reads the text
-of each image on this machine (no cloud) and indexes it (images can also be added from the
-browser, with the Add button or by dropping them on the page); a small web page searches it and
-outlines the matching lines on the image.
+The phone's sync app uploads the Screenshots folder over WebDAV; a worker extracts text on this
+machine (no cloud) from images (`.png`, `.jpg`, `.jpeg`, `.webp`), UTF-8 text/Markdown
+(`.txt`, `.md`) and text-layer PDFs (`.pdf`). Items can also be added from the browser via the
+Add box (`+`), by dropping files on the page, or by pasting images or text with `Ctrl+V`. A web
+page searches everything, outlines or marks matching lines, lets you rename items with titles,
+filter by type, and move unwanted items to a 30-day trash.
 
 - Why it is built this way: [docs/DESIGN.md](docs/DESIGN.md)
 - How fast and how accurate the OCR is: [bench/RESULTS.md](bench/RESULTS.md)
 
 ## Searching
 
-Type one or more words. Every word must be in the screenshot; a piece of a word is enough;
-accents and capitals do not matter (`perche` finds `Perché`). When few screenshots match
-exactly, look-alike readings are tried too (`0`/`o`, `1`/`l`/`i`, `rn`/`m`).
+Type one or more words. Every word must appear in the item's text or its user-set title (a mix
+across text and title works); accents and capitals do not matter (`perche` finds `Perché`). When
+few items match exactly, look-alike OCR readings are tried too (`0`/`o`, `1`/`l`/`i`, `rn`/`m`),
+while titles still match exact folded characters.
+
+Use the left-edge filter panel (or the top-bar Filter button) to narrow by **All**, **Images**,
+**Text**, **PDF**, or open the **Trash**.
+
+## Adding and deleting
+
+- **Add**: click the `+` icon in the top bar, drag files onto the window, or press `Ctrl+V` on
+  the home page with an image or plain text in the clipboard. An upload tray at the bottom right
+  tracks upload progress and indexing status, and drops new items into the grid when ready.
+- **Delete**: click the bin icon on a tile (or long-press on touch) to enter selection mode and
+  delete one or more items, or delete from the viewer. Deleted items move to the **Trash** for
+  30 days (with a 10-second Undo toast) and are purged after a month. Inside the Trash you can
+  restore items or click **Delete forever** twice within 4 seconds to unlink the file at once.
 
 ## Code
 
-| File | Does |
+| File / Folder | Does |
 |---|---|
-| `worker.py` | watches the originals folder, reads new or changed images, forgets removed ones |
+| `worker.py` | watches `originals`, indexes images/text/PDFs, stubs tombstoned content, forgets missing paths |
 | `ocr.py` | image to lines of text with their boxes; cuts scrolling captures into tiles |
-| `search.py`, `text.py` | the query and the two text normalisations |
-| `web.py`, `templates/`, `static/` | the pages, uploads from the browser; two small scripts (copy, upload) |
+| `search.py`, `text.py` | the query, visibility/trash scopes, kind counts, and the two text normalisations |
+| `web.py`, `templates/`, `static/style.css` | FastAPI app, Jinja2 pages, theme tokens and motion |
+| `static/js/lib.js` | JSON fetch helper, `#results` grid refresh, screen-reader announcements |
+| `static/js/toast.js` | dock popover placement and auto-hiding toast |
+| `static/js/rename.js` | inline title editor shared by grid captions and the viewer |
+| `static/js/theme.js` | light/dark theme toggle backed by the `theme` cookie |
+| `static/js/add.js` | Add box popover, file picker, window drag-and-drop, clipboard paste |
+| `static/js/tray.js` | XHR upload queue, `/status` polling, dock tray, `sessionStorage` resume |
+| `static/js/grid.js` | cell actions, selection mode, bulk delete/restore/purge, undo handoff, modal preview |
+| `static/js/scrubber.js` | right-edge month scrubber and dock clearance |
+| `static/js/filters.js` | left-edge filter panel, edge dwell reveal, pinned drawer/scrim |
+| `static/js/viewer.js` | copy text, inline rename, delete, restore, armed delete-forever, Esc/empty close |
 | `access.py` | checks Cloudflare Access's signed token on every request |
-| `db.py` | SQLite schema and migrations |
+| `db.py` | SQLite schema and migrations for the index and state databases |
+| `backup.py` | incremental backup of `state.sqlite3` (integrity check, dump fingerprint, keeps 14) |
 
-One Docker image runs both `python worker.py` and `uvicorn web:app`.
+One Docker image runs `python worker.py`, `uvicorn web:app`, and `python backup.py`.
 
 ## Tests
 
