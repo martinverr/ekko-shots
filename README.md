@@ -26,7 +26,8 @@ Use the left-edge filter panel (or the top-bar Filter button) to narrow by **All
 
 - **Add**: click the `+` icon in the top bar, drag files onto the window, or press `Ctrl+V` on
   the home page with an image or plain text in the clipboard. An upload tray at the bottom right
-  tracks upload progress and indexing status, and drops new items into the grid when ready.
+  tracks upload progress and indexing status; on the unfiltered first page new items drop into
+the grid when ready, elsewhere each row links to its item.
 - **Delete**: click the bin icon on a tile (or long-press on touch) to enter selection mode and
   delete one or more items, or delete from the viewer. Deleted items move to the **Trash** for
   30 days (with a 10-second Undo toast) and are purged after a month. Inside the Trash you can

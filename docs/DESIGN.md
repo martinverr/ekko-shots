@@ -283,8 +283,9 @@ elements (JS never writes `innerHTML` with data); grid events delegate on `main`
   - Removes files whose tombstone is older than 30 days (re-checking path containment and SHA-256
     via `remove_file`) and sets `purged_at`.
   - Removes synced-back or duplicate copies matching `state.deleted` (`purged_at IS NOT NULL` or
-    `s.path != d.path`), keeping one copy alive until 30 days pass if the trashed original is
-    still on disk.
+    `s.path != d.path`). While the item is in the trash, a copy at another path goes only if the
+    trashed original still holds those bytes; if the trashed file has vanished, the copy is kept,
+    so one copy always lives out the 30 days.
 - Permanent tombstones (`purged_at` set) stay forever so WebDAV re-uploads of deleted content are
   stubbed by `worker` and unlinked by `web` within a minute.
 - Deliberate browser uploads (`POST /upload`) of tombstoned bytes delete the tombstone: if still
