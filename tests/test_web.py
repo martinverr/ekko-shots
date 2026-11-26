@@ -305,6 +305,7 @@ def test_viewer_script_served(env):
         "/static/js/rename.js",
         "/static/js/grid.js",
         "/static/js/filters.js",
+        "/static/js/scrubber.js",
         "/static/js/add.js",
         "/static/js/tray.js",
     ):
@@ -1353,6 +1354,31 @@ def test_home_has_tray_markup(env):
     assert "data-collapse" in resp.text
     assert "data-close" in resp.text
     assert "style=" not in resp.text
+
+
+def test_scrubber_months_on_grid_and_absent_in_trash(env):
+    # Nov 2026 (two items share one month link) and Oct 2026 in UTC+1/UTC
+    insert_shot(env.conn, path="nov_a.png", taken_at=1794700000, lines=[])
+    insert_shot(env.conn, path="nov_b.png", taken_at=1794600000, lines=[])
+    insert_shot(env.conn, path="oct.png", taken_at=1792000000, lines=[])
+
+    r_home = env.client.get("/")
+    assert r_home.status_code == 200
+    assert '<script type="module" src="/static/js/scrubber.js"></script>' in r_home.text
+    assert '<nav class="scrubber" aria-label="Months" hidden>' in r_home.text
+    scrubber = r_home.text.split('<nav class="scrubber" aria-label="Months" hidden>', 1)[1].split("</nav>", 1)[0]
+    assert scrubber.count('href="#m-2026-11"') == 1
+    assert '<li><a href="#m-2026-11">Nov 2026</a></li>' in scrubber
+    assert '<li><a href="#m-2026-10">Oct 2026</a></li>' in scrubber
+    assert '<li><a href="#m-1970-01">Jan 1970</a></li>' in scrubber
+    assert scrubber.index("#m-2026-11") < scrubber.index("#m-2026-10") < scrubber.index("#m-1970-01")
+    assert "style=" not in r_home.text
+
+    env.client.post("/delete", json={"ids": [env.id1]}, headers=SAME_ORIGIN)
+    r_trash = env.client.get("/?in=trash")
+    assert r_trash.status_code == 200
+    assert '<nav class="scrubber"' not in r_trash.text
+
 
 
 

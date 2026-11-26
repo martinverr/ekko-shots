@@ -325,6 +325,8 @@ def index(
     qs = "" if base == "/" else base[1:]
     now = time.time()
     items = []
+    months = []
+    seen_months: set[str] = set()
     for row in found_shots:
         w = row["width"]
         h = row["height"]
@@ -364,6 +366,10 @@ def index(
             fallback = shot_fallback(conn, row, first_line)
 
         title = row["title"] or ""
+        month_id = f"m-{dt:%Y-%m}"
+        if not trash and month_id not in seen_months:
+            seen_months.add(month_id)
+            months.append({"id": month_id, "short": f"{dt:%b %Y}"})
         items.append({
             "id": row["id"],
             "filename": fn,
@@ -380,7 +386,7 @@ def index(
             "days_left": days_left,
             "href": f"/s/{row['id']}{qs}",
             "month": f"{dt:%B %Y}",
-            "month_id": f"m-{dt:%Y-%m}",
+            "month_id": month_id,
         })
 
     newer_url = page_url(q, kind_val, trash, page - 1) if page > 1 else None
@@ -443,6 +449,7 @@ def index(
             "trash": trash,
             "filters": filters,
             "active_filter": active_filter,
+            "months": months,
             "shots": items,
             "newer_url": newer_url,
             "older_url": older_url,

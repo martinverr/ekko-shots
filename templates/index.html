@@ -6,6 +6,7 @@
 <script type="module" src="/static/js/add.js"></script>
 <script type="module" src="/static/js/grid.js"></script>
 <script type="module" src="/static/js/filters.js"></script>
+<script type="module" src="/static/js/scrubber.js"></script>
 {% endblock %}
 {% block content %}
 {% set theme = request.cookies.get('theme') %}
@@ -95,6 +96,13 @@
   {% endif %}
   </div>
 </main>
+{% if not trash %}
+<nav class="scrubber" aria-label="Months" hidden>
+  <span class="scrub-track"></span>
+  <span class="scrub-thumb"><span class="scrub-now float"></span></span>
+  <ol class="scrub-months">{% for m in months %}<li><a href="#{{ m.id }}">{{ m.short }}</a></li>{% endfor %}</ol>
+</nav>
+{% endif %}
 <div class="add-box float" id="add-box" popover>
   <input class="visually-hidden" id="add-input" type="file" multiple autofocus
          accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,.md,.txt">

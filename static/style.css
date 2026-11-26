@@ -82,6 +82,16 @@ html.is-previewing {
   overflow: hidden;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  html.has-scrubber {
+    scrollbar-width: none;
+  }
+
+  html.has-scrubber::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 body {
   font-family: Inter, system-ui, sans-serif;
   font-size: var(--text-base);
@@ -836,6 +846,173 @@ svg.shot {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+/* right-edge month scrubber */
+
+.scrubber {
+  position: fixed;
+  right: var(--s2);
+  top: 88px;
+  bottom: calc(var(--s5) + var(--dock-h, 0px));
+  width: 140px;
+  z-index: 20;
+  pointer-events: none;
+  opacity: 0;
+  translate: 8px 0;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    translate var(--dur-fast) var(--ease-out);
+}
+
+.scrubber.is-near,
+.scrubber.is-moving,
+.scrubber:focus-within {
+  opacity: 1;
+  translate: 0;
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    translate var(--dur-base) var(--ease-out);
+}
+
+html.is-previewing .scrubber {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.scrub-track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 44px;
+  pointer-events: none;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.scrub-track::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 20px;
+  width: 2px;
+  border-radius: var(--r-full);
+  background: var(--hairline);
+}
+
+.scrub-thumb {
+  position: absolute;
+  top: -8px;
+  right: 0;
+  width: 44px;
+  height: 56px;
+  z-index: 1;
+  pointer-events: none;
+  cursor: grab;
+  touch-action: none;
+}
+
+.scrub-thumb:active {
+  cursor: grabbing;
+}
+
+.scrub-thumb::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 19px;
+  width: 4px;
+  height: 40px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+}
+
+.scrubber.is-near .scrub-track,
+.scrubber.is-moving .scrub-track,
+.scrubber:focus-within .scrub-track,
+.scrubber.is-near .scrub-thumb,
+.scrubber.is-moving .scrub-thumb,
+.scrubber:focus-within .scrub-thumb {
+  pointer-events: auto;
+}
+
+.scrub-now {
+  position: absolute;
+  top: 50%;
+  right: var(--s6);
+  translate: 0 -50%;
+  padding: var(--s1) 10px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.scrubber.is-moving .scrub-now {
+  opacity: 1;
+}
+
+.scrub-months {
+  list-style: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.scrubber.is-near .scrub-months,
+.scrubber:focus-within .scrub-months {
+  opacity: 1;
+}
+
+.scrub-months li {
+  position: absolute;
+  right: var(--s6);
+  top: 0;
+}
+
+.scrub-months a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px var(--s2);
+  border-radius: var(--r-full);
+  background: var(--float);
+  box-shadow: var(--shadow-float);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transition: color var(--dur-fast) ease;
+}
+
+/* 44 px tall hit area around the 24 px label pill */
+.scrub-months a::after {
+  content: "";
+  position: absolute;
+  inset: -10px 0;
+}
+
+.scrubber.is-near .scrub-months a,
+.scrubber:focus-within .scrub-months a {
+  pointer-events: auto;
+}
+
+.scrub-months a:focus-visible {
+  color: var(--text);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .scrub-months {
+    display: none;
+  }
 }
 
 /* Add box popover */
@@ -1717,6 +1894,11 @@ pre {
     text-decoration: none;
   }
 
+  .scrub-months a:hover {
+    color: var(--text);
+    text-decoration: none;
+  }
+
   .cell:hover .cell-actions {
     opacity: 1;
     pointer-events: auto;
@@ -1830,6 +2012,7 @@ pre {
   .cell:not(.is-picked) .cell-link:active .thumb,
   .cell.is-picked .thumb,
   .cell.is-leaving,
+  .scrubber,
   .filters,
   .filters.is-open,
   .filters:focus-within,
@@ -1843,6 +2026,10 @@ pre {
   .i-done,
   .tray-progress i {
     transform: none;
+  }
+
+  .scrubber {
+    translate: none;
   }
 
   .tray-progress i {
