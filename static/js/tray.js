@@ -1,5 +1,5 @@
 // upload queue, progress, status polling, and dock tray
-import { announce, refreshGrid } from "./lib.js";
+import { announce, pausable, refreshGrid, stash, unstash } from "./lib.js";
 import { homeDock } from "./toast.js";
 
 const READING_KEY = "shots.reading";
@@ -26,11 +26,7 @@ let lastPhase = "";
 let pollTimer = 0;
 let polling = false;
 
-let hideTimer = 0;
-let hideRemaining = 0;
-let hideStartedAt = 0;
-let hovered = false;
-let focused = false;
+const hideTimer = pausable(trayEl, closeTray);
 
 let refreshTimer = 0;
 const pendingRefreshIds = [];
@@ -62,12 +58,8 @@ function saveReading() {
       restored: it.restored,
       startedAt: it.startedAt,
     }));
-  try {
-    if (reading.length) sessionStorage.setItem(READING_KEY, JSON.stringify(reading));
-    else sessionStorage.removeItem(READING_KEY);
-  } catch {
-    // ignore storage errors when private mode blocks sessionStorage
-  }
+  if (reading.length) stash(READING_KEY, JSON.stringify(reading));
+  else unstash(READING_KEY);
 }
 
 function showTray() {
@@ -191,77 +183,43 @@ function setSummary(lead, rest = "") {
   }
 }
 
-function clearHideTimer() {
-  clearTimeout(hideTimer);
-  hideTimer = 0;
-}
-
-function startHideTimer() {
-  clearHideTimer();
-  if (hideRemaining <= 0 || hovered || focused || document.hidden) return;
-  hideStartedAt = Date.now();
-  hideTimer = setTimeout(closeTray, hideRemaining);
-}
-
-function pauseHideTimer() {
-  if (!hideTimer) return;
-  clearHideTimer();
-  hideRemaining = Math.max(0, hideRemaining - (Date.now() - hideStartedAt));
-}
-
 // only reachable with nothing in flight (the × is hidden while busy), so no poll is left without an owner
 function closeTray() {
-  clearHideTimer();
-  hideRemaining = 0;
+  if (trayEl) trayEl.hidden = true;
+  hideTimer.stop();
   clearTimeout(pollTimer);
   pollTimer = 0;
-  hovered = false;
-  focused = false;
   lastPhase = "";
   waveTotal = 0;
   items.length = 0;
   if (rowsEl) rowsEl.textContent = "";
-  if (trayEl) trayEl.hidden = true;
   setCollapsed(false);
   saveReading();
 }
 
 function updateUI({ announcePhase = true } = {}) {
-  let queued = 0;
-  let activeUpload = 0;
-  let reading = 0;
-  let done = 0;
-  let unreadable = 0;
-  let failed = 0;
-  let stale = 0;
-
+  const counts = { queued: 0, uploading: 0, reading: 0, done: 0, unreadable: 0, failed: 0, stale: 0 };
   for (const it of items) {
-    if (it.state === "queued") queued++;
-    else if (it.state === "uploading") activeUpload++;
-    else if (it.state === "reading") reading++;
-    else if (it.state === "done") done++;
-    else if (it.state === "unreadable") unreadable++;
-    else if (it.state === "failed") failed++;
-    else if (it.state === "stale") stale++;
+    if (it.state in counts) counts[it.state]++;
   }
 
-  const busy = queued + activeUpload + reading > 0;
+  const busy = counts.queued + counts.uploading + counts.reading > 0;
   if (closeBtn) closeBtn.hidden = busy;
 
   let phase;
-  if (queued + activeUpload > 0) {
+  if (counts.queued + counts.uploading > 0) {
     phase = "uploading";
-    const index = Math.max(1, waveTotal - queued);
+    const index = Math.max(1, waveTotal - counts.queued);
     setSummary("Uploading ", `${index} of ${waveTotal}`);
   } else {
     waveTotal = 0;
-    if (reading > 0) {
+    if (counts.reading > 0) {
       phase = "reading";
-      setSummary("Reading", ` · ${reading} left`);
+      setSummary("Reading", ` · ${counts.reading} left`);
     } else {
       phase = "settled";
-      const ok = done + unreadable;
-      setSummary(`${ok} added`, failed ? `, ${failed} failed` : "");
+      const ok = counts.done + counts.unreadable;
+      setSummary(`${ok} added`, counts.failed ? `, ${counts.failed} failed` : "");
     }
   }
 
@@ -272,15 +230,11 @@ function updateUI({ announcePhase = true } = {}) {
     lastPhase = phase;
   }
 
-  const canAutoHide = !busy && items.length > 0 && failed === 0 && unreadable === 0 && stale === 0;
+  const canAutoHide = !busy && items.length > 0 && counts.failed === 0 && counts.unreadable === 0 && counts.stale === 0;
   if (canAutoHide) {
-    if (!hideTimer && hideRemaining === 0) {
-      hideRemaining = HIDE_MS;
-      startHideTimer();
-    }
+    if (!hideTimer.active) hideTimer.start(HIDE_MS);
   } else {
-    clearHideTimer();
-    hideRemaining = 0;
+    hideTimer.stop();
   }
 }
 
@@ -473,28 +427,6 @@ if (trayEl) {
     setCollapsed(!rowsEl.hidden);
   });
   closeBtn?.addEventListener("click", closeTray);
-  trayEl.addEventListener("pointerenter", () => {
-    hovered = true;
-    pauseHideTimer();
-  });
-  trayEl.addEventListener("pointerleave", () => {
-    hovered = false;
-    startHideTimer();
-  });
-  trayEl.addEventListener("focusin", () => {
-    focused = true;
-    pauseHideTimer();
-  });
-  trayEl.addEventListener("focusout", (e) => {
-    if (!trayEl.contains(e.relatedTarget)) {
-      focused = false;
-      startHideTimer();
-    }
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) pauseHideTimer();
-    else startHideTimer();
-  });
   window.addEventListener("beforeunload", (e) => {
     if (items.some((it) => it.state === "queued" || it.state === "uploading")) {
       e.preventDefault();
@@ -502,12 +434,7 @@ if (trayEl) {
   });
 
   // resume polling for files that finished uploading before navigating away
-  let saved = "";
-  try {
-    saved = sessionStorage.getItem(READING_KEY) || "";
-  } catch {
-    saved = "";
-  }
+  const saved = unstash(READING_KEY);
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
@@ -522,6 +449,7 @@ if (trayEl) {
         if (items.length) {
           showTray();
           updateUI({ announcePhase: false });
+          saveReading();
           pollStatus();
         }
       }
