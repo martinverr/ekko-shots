@@ -1,5 +1,5 @@
 // viewer interactions: copy text, inline rename, delete, restore, purge, plus Esc and empty-area click to close
-import { announce, send } from "./lib.js";
+import { announce, send, stash } from "./lib.js";
 import { editTitle } from "./rename.js";
 import { toast } from "./toast.js";
 
@@ -72,15 +72,6 @@ export function bindPurge(btn, { onPurge, signal } = {}) {
   return { disarm };
 }
 
-function leaveWithToast(backUrl, text) {
-  try {
-    sessionStorage.setItem("shots.toast", text);
-  } catch {
-    // ignore storage errors when private mode blocks sessionStorage
-  }
-  location.href = backUrl;
-}
-
 export function initViewer(root, { close, onDelete, onRestore, onPurge, onRename } = {}) {
   const copyBtn = root.querySelector("[data-copy]");
   if (copyBtn) {
@@ -115,30 +106,6 @@ export function initViewer(root, { close, onDelete, onRestore, onPurge, onRename
     });
   }
 
-  const deleteBtn = root.querySelector("[data-delete]");
-  if (deleteBtn) {
-    deleteBtn.addEventListener("click", async () => {
-      deleteBtn.disabled = true;
-      const id = Number(root.dataset.id);
-      const res = await send("POST", "/delete", { ids: [id] });
-      if (!res.ok) {
-        deleteBtn.disabled = false;
-        toast(`Couldn't delete: ${res.error}`);
-        return;
-      }
-      if (onDelete) {
-        onDelete(res.data);
-        return;
-      }
-      try {
-        sessionStorage.setItem("shots.undo", JSON.stringify({ batch: res.data.batch, count: 1, ids: [id] }));
-      } catch {
-        // ignore storage errors when private mode blocks sessionStorage
-      }
-      location.href = root.dataset.back;
-    });
-  }
-
   // require pointerdown on the empty area too so dragging a text selection outside does not close
   const dialog = root.closest("dialog");
   const area = dialog || document;
@@ -147,47 +114,58 @@ export function initViewer(root, { close, onDelete, onRestore, onPurge, onRename
   const ac = new AbortController();
   areaControllers.set(area, ac);
 
+  const deleteBtn = root.querySelector("[data-delete]");
   const restoreBtn = root.querySelector("[data-restore]");
   const purgeBtn = root.querySelector("[data-purge]");
-  if (restoreBtn) {
-    restoreBtn.addEventListener("click", async () => {
-      restoreBtn.disabled = true;
-      if (purgeBtn) purgeBtn.disabled = true;
-      const id = Number(root.dataset.id);
-      const res = await send("POST", "/restore", { ids: [id] });
-      if (!res.ok) {
-        restoreBtn.disabled = false;
-        if (purgeBtn) purgeBtn.disabled = false;
-        toast(`Couldn't restore: ${res.error}`);
-        return;
-      }
-      if (onRestore) {
-        onRestore(res.data);
-        return;
-      }
-      leaveWithToast(root.dataset.back, "Restored");
-    });
+  const actionButtons = [deleteBtn, restoreBtn, purgeBtn].filter(Boolean);
+
+  async function runAction({ url, failPrefix, onDone, stashKey, stashValue }) {
+    for (const b of actionButtons) b.disabled = true;
+    const id = Number(root.dataset.id);
+    const res = await send("POST", url, { ids: [id] });
+    if (!res.ok) {
+      for (const b of actionButtons) b.disabled = false;
+      toast(`${failPrefix}: ${res.error}`);
+      return;
+    }
+    if (onDone) {
+      onDone(res.data);
+      return;
+    }
+    stash(stashKey, typeof stashValue === "function" ? stashValue(res.data, id) : stashValue);
+    location.href = root.dataset.back;
   }
+
+  deleteBtn?.addEventListener("click", () =>
+    runAction({
+      url: "/delete",
+      failPrefix: "Couldn't delete",
+      onDone: onDelete,
+      stashKey: "shots.undo",
+      stashValue: (data, id) => JSON.stringify({ batch: data.batch, count: 1, ids: [id] }),
+    }),
+  );
+
+  restoreBtn?.addEventListener("click", () =>
+    runAction({
+      url: "/restore",
+      failPrefix: "Couldn't restore",
+      onDone: onRestore,
+      stashKey: "shots.toast",
+      stashValue: "Restored",
+    }),
+  );
 
   bindPurge(purgeBtn, {
     signal: ac.signal,
-    onPurge: async () => {
-      purgeBtn.disabled = true;
-      if (restoreBtn) restoreBtn.disabled = true;
-      const id = Number(root.dataset.id);
-      const res = await send("POST", "/purge", { ids: [id] });
-      if (!res.ok) {
-        purgeBtn.disabled = false;
-        if (restoreBtn) restoreBtn.disabled = false;
-        toast(`Couldn't delete: ${res.error}`);
-        return;
-      }
-      if (onPurge) {
-        onPurge(res.data);
-        return;
-      }
-      leaveWithToast(root.dataset.back, "Deleted forever");
-    },
+    onPurge: () =>
+      runAction({
+        url: "/purge",
+        failPrefix: "Couldn't delete",
+        onDone: onPurge,
+        stashKey: "shots.toast",
+        stashValue: "Deleted forever",
+      }),
   });
 
   const stage = root.querySelector(".stage");

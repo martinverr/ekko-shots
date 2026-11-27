@@ -1,8 +1,9 @@
-// grid interactions: inline rename, selection mode, trash actions, preview layer, and undo toast handoff
-import { announce, refreshGrid, send } from "./lib.js";
+// grid interactions: inline rename, selection mode, trash actions, and undo toast handoff
+import { announce, refreshGrid, send, stash, unstash, wait } from "./lib.js";
+import { openPreview } from "./preview.js";
 import { editTitle } from "./rename.js";
 import { homeDock, toast } from "./toast.js";
-import { bindPurge, initViewer } from "./viewer.js";
+import { bindPurge } from "./viewer.js";
 
 const main = document.querySelector("main");
 const preview = document.querySelector("#preview");
@@ -21,10 +22,7 @@ let lastPointerType = "";
 let suppressClickCell = null;
 let suppressClickTimer = 0;
 let busy = false;
-
-let previewOpener = null;
-let previewNav = null;
-let closeOptions = null;
+let keepScroll = null;
 
 const purgeArm = bindPurge(purgeBtn, {
   onPurge: () =>
@@ -88,8 +86,6 @@ function enterSelection(id) {
   targetCell.querySelector(".pick")?.focus({ preventScroll: true });
 }
 
-let keepScroll = null;
-
 function leaveSelection({ refocus = true, pop = true } = {}) {
   if (!main?.classList.contains("is-selecting")) return;
   const targetId = lastToggledId;
@@ -135,17 +131,11 @@ async function runBulkAction({ url, failPrefix, getIds, onSuccess, onReloadFallb
   for (const id of affected) {
     main?.querySelector(`.cell[data-id="${id}"]`)?.classList.add("is-leaving");
   }
-  await new Promise((resolve) => setTimeout(resolve, 160));
+  await wait(160);
   const refreshed = await refreshGrid();
   if (!refreshed) {
-    if (onReloadFallback) {
-      try {
-        const msg = onReloadFallback(res, affected);
-        if (msg) sessionStorage.setItem("shots.toast", msg);
-      } catch {
-        // ignore storage errors when private mode blocks sessionStorage
-      }
-    }
+    const msg = onReloadFallback?.(res, affected);
+    if (msg) stash("shots.toast", msg);
     location.reload();
     return;
   }
@@ -165,10 +155,7 @@ function deleteSelected() {
       if (focusInBar) toastEl?.querySelector(".toast-action")?.focus();
     },
     onReloadFallback: (res, deleted) => {
-      sessionStorage.setItem(
-        "shots.undo",
-        JSON.stringify({ batch: res.data.batch, count: deleted.length, ids: deleted }),
-      );
+      stash("shots.undo", JSON.stringify({ batch: res.data.batch, count: deleted.length, ids: deleted }));
       return "";
     },
   });
@@ -196,126 +183,13 @@ async function restoreCell(cell, button) {
     return;
   }
   cell.classList.add("is-leaving");
-  await new Promise((resolve) => setTimeout(resolve, 160));
+  await wait(160);
   if (!(await refreshGrid())) {
-    try {
-      sessionStorage.setItem("shots.toast", "Restored");
-    } catch {
-      // ignore storage errors when private mode blocks sessionStorage
-    }
+    stash("shots.toast", "Restored");
     location.reload();
     return;
   }
   toast("Restored");
-}
-
-function hidePreview() {
-  previewNav?.abort();
-  previewNav = null;
-  const opts = closeOptions;
-  closeOptions = null;
-  document.documentElement.classList.remove("is-previewing");
-  if (preview?.open) preview.close();
-  homeDock();
-  const opener = previewOpener;
-  previewOpener = null;
-  if ((opts?.refocus ?? true) && opener?.isConnected) opener.focus({ preventScroll: true });
-  opts?.resolve?.();
-}
-
-function closePreview({ refocus = true } = {}) {
-  if (!preview?.open) return Promise.resolve();
-  if (history.state?.preview) {
-    return new Promise((resolve) => {
-      closeOptions = { refocus, resolve };
-      history.back();
-    });
-  }
-  closeOptions = { refocus };
-  hidePreview();
-  return Promise.resolve();
-}
-
-async function openPreview(url, { push = false, replace = false, opener = null } = {}) {
-  if (!preview) {
-    location.href = url;
-    return;
-  }
-  previewNav?.abort();
-  const ac = new AbortController();
-  previewNav = ac;
-
-  let res;
-  try {
-    res = await fetch(url, { redirect: "manual", signal: ac.signal });
-  } catch (err) {
-    if (err.name === "AbortError") return;
-    toast("Couldn't open preview");
-    return;
-  }
-  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
-    location.href = url;
-    return;
-  }
-  if (!res.ok) {
-    toast(`Couldn't open preview (${res.status})`);
-    return;
-  }
-
-  const html = await res.text();
-  if (ac.signal.aborted) return;
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const viewer = doc.querySelector("main.viewer");
-  if (!viewer) {
-    toast("Couldn't open preview");
-    return;
-  }
-
-  const content = document.importNode(viewer, true);
-  const id = Number(content.dataset.id);
-  const wasOpen = preview.open;
-
-  if (push) history.pushState({ preview: id }, "", url);
-  else if (replace) history.replaceState({ preview: id }, "", url);
-
-  previewOpener = opener || main?.querySelector(`.cell[data-id="${id}"] .cell-link`) || previewOpener;
-  preview.classList.toggle("is-swapping", wasOpen);
-  // swap only the viewer: the dock may be living inside the dialog
-  const current = preview.querySelector("main.viewer");
-  if (current) current.replaceWith(content);
-  else preview.prepend(content);
-  document.documentElement.classList.add("is-previewing");
-  if (!wasOpen) {
-    preview.showModal();
-    homeDock();
-  }
-  content.querySelector(".close")?.focus();
-
-  initViewer(content, {
-    close: () => closePreview(),
-    onRename: (data) => {
-      const cap = document.querySelector(`#cap-${id}`);
-      if (!cap) return;
-      cap.dataset.title = data.title;
-      cap.textContent = data.title || cap.dataset.fallback || data.caption;
-    },
-    onDelete: async (data) => {
-      // wait for history.back() to restore the grid URL before refreshGrid fetches location.href
-      await closePreview({ refocus: false });
-      if (!(await refreshGrid())) location.reload();
-      showUndoToast(data.batch, data.deleted.length, data.deleted);
-    },
-    onRestore: async () => {
-      await closePreview({ refocus: false });
-      if (!(await refreshGrid())) location.reload();
-      toast("Restored");
-    },
-    onPurge: async () => {
-      await closePreview({ refocus: false });
-      if (!(await refreshGrid())) location.reload();
-      toast("Deleted forever");
-    },
-  });
 }
 
 main?.addEventListener("pointerdown", (e) => {
@@ -417,42 +291,7 @@ document.addEventListener("keydown", (e) => {
   leaveSelection({ refocus: true, pop: true });
 });
 
-preview?.addEventListener("click", (e) => {
-  if (e.target.closest(".close")) {
-    e.preventDefault();
-    closePreview();
-  }
-});
-
-preview?.addEventListener("cancel", (e) => {
-  e.preventDefault();
-  // Esc disarms Delete forever before closing the preview; this relies on cancel firing before
-  // bindPurge's own Esc handler disarms the button, which holds in Chromium (checked in the browser suite)
-  if (preview.querySelector("[data-purge].is-armed")) return;
-  closePreview();
-});
-
-preview?.addEventListener("keydown", (e) => {
-  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-  if (e.target.closest("input, textarea, [contenteditable]")) return;
-  const links = [...(main?.querySelectorAll(".cell-link") ?? [])];
-  const currentId = preview.querySelector("main.viewer")?.dataset.id;
-  const idx = links.findIndex((a) => a.closest(".cell")?.dataset.id === currentId);
-  const next = links[idx + (e.key === "ArrowRight" ? 1 : -1)];
-  if (idx === -1 || !next) return;
-  e.preventDefault();
-  openPreview(next.getAttribute("href"), { replace: true, opener: next });
-});
-
 window.addEventListener("popstate", (e) => {
-  if (e.state?.preview) {
-    openPreview(`${location.pathname}${location.search}`, {
-      opener: main?.querySelector(`.cell[data-id="${e.state.preview}"] .cell-link`),
-    });
-  } else if (preview?.open) {
-    hidePreview();
-  }
   if (!e.state?.selecting && main?.classList.contains("is-selecting")) {
     leaveSelection({ refocus: true, pop: false });
   }
@@ -474,7 +313,7 @@ async function undoDelete(batch, count, ids) {
   announce(`${count} restored`);
 }
 
-function showUndoToast(batch, count, ids) {
+export function showUndoToast(batch, count, ids) {
   toast(`${count} deleted`, {
     action: "Undo",
     ms: 10000,
@@ -482,16 +321,8 @@ function showUndoToast(batch, count, ids) {
   });
 }
 
-let pendingUndo = "";
-let pendingToast = "";
-try {
-  pendingUndo = sessionStorage.getItem("shots.undo") || "";
-  if (pendingUndo) sessionStorage.removeItem("shots.undo");
-  pendingToast = sessionStorage.getItem("shots.toast") || "";
-  if (pendingToast) sessionStorage.removeItem("shots.toast");
-} catch {
-  // ignore storage errors when private mode blocks sessionStorage
-}
+const pendingUndo = unstash("shots.undo");
+const pendingToast = unstash("shots.toast");
 if (pendingUndo) {
   try {
     const { batch, count, ids } = JSON.parse(pendingUndo);
