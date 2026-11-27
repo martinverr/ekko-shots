@@ -15,11 +15,9 @@ import cv2
 
 import db
 import ocr
+import paths
 import text
 
-ORIGINALS = Path(os.environ.get("SHOTS_ORIGINALS", "/originals"))
-INDEX = Path(os.environ.get("SHOTS_INDEX", "/index"))  # shots.sqlite3 and thumbs/ live here
-STATE = Path(os.environ.get("SHOTS_STATE", "/state"))  # state.sqlite3 lives here
 SCAN_SECONDS = int(os.environ.get("SCAN_SECONDS", "30"))
 SETTLE_SECONDS = 10  # a file touched more recently may still be uploading
 KINDS = {
@@ -74,9 +72,9 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def load_deleted(state: Path = STATE) -> set[str]:
+def load_deleted(state: Path | None = None) -> set[str]:
     """Read all tombstoned content hashes from the state database."""
-    db_path = state / "state.sqlite3"
+    db_path = (paths.STATE if state is None else state) / "state.sqlite3"
     if not db_path.is_file():
         return set()
     conn = db.connect(str(db_path), readonly=True)
@@ -86,6 +84,11 @@ def load_deleted(state: Path = STATE) -> set[str]:
         return set()
     finally:
         conn.close()
+
+
+def plain_line(content: str) -> ocr.Line:
+    """Build an ocr.Line with zeroed box coordinates for non-image text."""
+    return ocr.Line(content, 0.0, 0.0, 0.0, 0.0, 1.0)
 
 
 def read_text(path: Path) -> list[ocr.Line]:
@@ -98,7 +101,7 @@ def read_text(path: Path) -> list[ocr.Line]:
         return []
     content = raw.decode("utf-8", errors="replace").removeprefix("\ufeff")
     lines = [
-        ocr.Line(line, 0.0, 0.0, 0.0, 0.0, 1.0)
+        plain_line(line)
         for line in content.splitlines()
         if line.strip()
     ]
@@ -120,7 +123,7 @@ def read_pdf(path: Path) -> tuple[int, list[ocr.Line]]:
             extracted = reader.pages[i].extract_text() or ""
             for line in extracted.splitlines():
                 if line.strip():
-                    lines.append(ocr.Line(line, 0.0, 0.0, 0.0, 0.0, 1.0))
+                    lines.append(plain_line(line))
                     if len(lines) >= MAX_LINES:
                         return pages, lines
         return pages, lines
@@ -279,7 +282,7 @@ def run_once(
     thumbs: Path,
     read=ocr.read,
     now: float | None = None,
-    state: Path = STATE,
+    state: Path | None = None,
 ) -> tuple[int, int]:
     """Perform one scan pass to index new or changed shots and remove deleted ones."""
     if now is None:
@@ -339,14 +342,14 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     # as PID 1 Python ignores SIGTERM unless it is handled
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    thumbs = INDEX / "thumbs"
+    thumbs = paths.INDEX / "thumbs"
     thumbs.mkdir(parents=True, exist_ok=True)
-    conn = db.connect(str(INDEX / "shots.sqlite3"))
+    conn = db.connect(str(paths.INDEX / "shots.sqlite3"))
     db.migrate(conn)
     while True:
         indexed = 0
         try:
-            indexed, _ = run_once(conn, ORIGINALS, thumbs)
+            indexed, _ = run_once(conn, paths.ORIGINALS, thumbs)
         except Exception:
             logging.exception("unexpected error during scan pass")
         # a full batch means a backlog: go straight on
