@@ -52,7 +52,8 @@ MIGRATIONS: list[tuple[int, str, tuple[str, ...]]] = [
 def connect(path: str, readonly: bool = False) -> sqlite3.Connection:
     """Open a SQLite connection configured for the application."""
     target = f"file:{path}?mode=ro" if readonly else path
-    conn = sqlite3.connect(target, uri=readonly, isolation_level=None)
+    # web opens, uses and closes a request's connection on different pool threads, one at a time
+    conn = sqlite3.connect(target, uri=readonly, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA foreign_keys = ON")

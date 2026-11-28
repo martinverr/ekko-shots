@@ -3,8 +3,10 @@
 from datetime import datetime
 import os
 from pathlib import Path
+import re
+import secrets
 import sqlite3
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, unquote, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
@@ -17,6 +19,7 @@ import search
 
 ORIGINALS = Path(os.environ.get("SHOTS_ORIGINALS", "/originals"))
 INDEX = Path(os.environ.get("SHOTS_INDEX", "/index"))
+MAX_UPLOAD = 25 * 1024 * 1024
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 # mount static files before routes
@@ -26,7 +29,7 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; "
+        "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; font-src 'self'; "
         "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -40,6 +43,17 @@ def format_date(ts: int) -> str:
     return f"{datetime.fromtimestamp(ts):%-d %b %Y}"
 
 
+def image_suffix(head: bytes) -> str | None:
+    """The extension the first bytes of a file call for, None when it is not an image we read."""
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
 def format_datetime(ts: int) -> str:
     """27 Nov 2026, 01:02"""
     return f"{datetime.fromtimestamp(ts):%-d %b %Y, %H:%M}"
@@ -48,19 +62,25 @@ def format_datetime(ts: int) -> str:
 @app.middleware("http")
 async def gate_and_headers(request: Request, call_next):
     """Check Cloudflare Access token and attach security headers."""
-    if request.url.path != "/health":
-        if access.email(request.headers.get("cf-access-jwt-assertion")) is None:
-            resp = PlainTextResponse("Forbidden", status_code=403)
-            for k, v in SECURITY_HEADERS.items():
-                resp.headers[k] = v
-            resp.headers["Cache-Control"] = "no-store"
-            return resp
+    allowed = request.url.path == "/health" or access.email(request.headers.get("cf-access-jwt-assertion"))
+    # a page on another site must not be able to make the browser add files here
+    if request.method not in ("GET", "HEAD"):
+        allowed = allowed and urlsplit(request.headers.get("origin", "")).netloc == request.headers.get("host")
+    if not allowed:
+        resp = PlainTextResponse("Forbidden", status_code=403)
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers[k] = v
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     resp = await call_next(request)
     for k, v in SECURITY_HEADERS.items():
         resp.headers[k] = v
     if "cache-control" not in resp.headers:
-        resp.headers["Cache-Control"] = "no-store"
+        if request.url.path.startswith("/static/") and resp.status_code < 400:
+            resp.headers["Cache-Control"] = "private, no-cache"
+        else:
+            resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
@@ -106,13 +126,14 @@ def index(
         fn = Path(row["path"]).name
         thumb_w = min(w, 360) if w > 0 else 0
         thumb_h = min(800, round(h * thumb_w / w)) if w > 0 else 0
+        dt = datetime.fromtimestamp(row["taken_at"])
 
         if q:
             matches = search.matching_lines(conn, row["id"], q)
-            caption = matches[0]["text"] if matches else format_date(row["taken_at"])
+            fallback = matches[0]["text"] if matches else format_date(row["taken_at"])
             href = f"/s/{row['id']}?q={quote_plus(q)}"
         else:
-            caption = format_date(row["taken_at"])
+            fallback = f"{dt:%-d %b, %H:%M}"
             href = f"/s/{row['id']}"
 
         items.append({
@@ -122,8 +143,11 @@ def index(
             "height": h,
             "thumb_w": thumb_w,
             "thumb_h": thumb_h,
-            "caption": caption,
+            "caption": fallback,
+            "fallback": fallback,
             "href": href,
+            "month": f"{dt:%B %Y}",
+            "month_id": f"m-{dt:%Y-%m}",
         })
 
     newer_url = None
@@ -224,3 +248,31 @@ def get_thumb(shot_id: int):
         raise HTTPException(status_code=404, detail="Not Found")
 
     return FileResponse(thumb_path, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.post("/upload", response_class=PlainTextResponse, status_code=201)
+async def upload(request: Request):
+    """Add one image from the browser; the worker finds it like any other file."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_UPLOAD:
+            raise HTTPException(status_code=413, detail="Too large")
+    suffix = image_suffix(bytes(body[:12]))
+    if suffix is None:
+        raise HTTPException(status_code=400, detail="Not a PNG, JPEG or WebP image")
+
+    # the name is only a label: no folders, no odd characters, the extension the content calls for
+    stem = Path(unquote(request.headers.get("x-filename", "")).replace("\\", "/")).stem
+    stem = re.sub(r"[^\w .-]", "_", stem).strip(" .")[:100] or "screenshot"
+    folder = ORIGINALS / "uploads"
+    folder.mkdir(exist_ok=True)
+    target, n = folder / f"{stem}{suffix}", 1
+    while target.exists():
+        n += 1
+        target = folder / f"{stem}-{n}{suffix}"
+    # a dot name until it is complete: the worker skips those
+    part = folder / f".{secrets.token_hex(8)}.part"
+    part.write_bytes(body)
+    os.replace(part, target)
+    return target.name
