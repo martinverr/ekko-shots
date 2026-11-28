@@ -1,4 +1,6 @@
 // right-edge month scrubber: scroll thumb, month jump labels, and dock clearance
+import { timer } from "./lib.js";
+
 const root = document.documentElement;
 const nav = document.querySelector(".scrubber");
 const thumb = nav?.querySelector(".scrub-thumb");
@@ -8,8 +10,8 @@ const bar = document.querySelector(".bar");
 const dock = document.querySelector("#dock");
 const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
 
-let nearTimer = 0;
-let movingTimer = 0;
+const nearTimer = timer();
+const movingTimer = timer();
 let rafId = 0;
 let dragging = false;
 
@@ -26,29 +28,14 @@ function shortMonth(heading) {
   return parts.length >= 2 ? `${parts[0].slice(0, 3)} ${parts[1]}` : heading.textContent.trim();
 }
 
-function clearNearTimer() {
-  if (!nearTimer) return;
-  clearTimeout(nearTimer);
-  nearTimer = 0;
-}
-
-function clearMovingTimer() {
-  if (!movingTimer) return;
-  clearTimeout(movingTimer);
-  movingTimer = 0;
-}
-
 function clearTimers() {
-  clearNearTimer();
-  clearMovingTimer();
+  nearTimer.clear();
+  movingTimer.clear();
 }
 
 function scheduleHideMoving() {
-  clearMovingTimer();
-  movingTimer = setTimeout(() => {
-    movingTimer = 0;
-    nav?.classList.remove("is-moving");
-  }, 1000);
+  movingTimer.clear();
+  movingTimer.set(() => nav?.classList.remove("is-moving"), 1000);
 }
 
 function syncMonths(headings) {
@@ -201,24 +188,18 @@ if (nav) {
       if (dragging || e.buttons !== 0) return;
       const inZone = e.clientX > window.innerWidth - 72 || (nav.classList.contains("is-near") && nav.contains(e.target));
       if (inZone) {
-        clearNearTimer();
+        nearTimer.clear();
         nav.classList.add("is-near");
-      } else if (nav.classList.contains("is-near") && !nearTimer) {
-        nearTimer = setTimeout(() => {
-          nearTimer = 0;
-          nav.classList.remove("is-near");
-        }, 300);
+      } else if (nav.classList.contains("is-near")) {
+        nearTimer.set(() => nav.classList.remove("is-near"), 300);
       }
     },
     { passive: true },
   );
 
   root.addEventListener("pointerleave", () => {
-    if (!nav.classList.contains("is-near") || nearTimer) return;
-    nearTimer = setTimeout(() => {
-      nearTimer = 0;
-      nav.classList.remove("is-near");
-    }, 300);
+    if (!nav.classList.contains("is-near")) return;
+    nearTimer.set(() => nav.classList.remove("is-near"), 300);
   });
 
   nav.addEventListener("pointerdown", (e) => {
@@ -227,7 +208,7 @@ if (nav) {
     if (!e.target.closest(".scrub-track, .scrub-thumb")) return;
     e.preventDefault();
     dragging = true;
-    clearMovingTimer();
+    movingTimer.clear();
     nav.classList.add("is-moving");
     nav.setPointerCapture?.(e.pointerId);
     scrollToPointer(e.clientY);

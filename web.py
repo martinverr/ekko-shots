@@ -3,7 +3,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
 import hashlib
-import logging
 import math
 import os
 from pathlib import Path
@@ -23,19 +22,24 @@ from pydantic import BaseModel, Field, model_validator
 
 import access
 import db
+import paths
 import search
 import text
+from trash import TRASH_SECONDS, _sweep_loop, remove_file, same_file, state_db
 
-ORIGINALS = Path(os.environ.get("SHOTS_ORIGINALS", "/originals"))
-INDEX = Path(os.environ.get("SHOTS_INDEX", "/index"))
-STATE = Path(os.environ.get("SHOTS_STATE", "/state"))
 MAX_UPLOAD = {
     "image": 25 * 1024 * 1024,
     "pdf": 50 * 1024 * 1024,
     "text": 1024 * 1024,
 }
-TRASH_SECONDS = 30 * 86400
 VALID_KINDS = ("image", "text", "pdf")
+FILTERS = (
+    ("all", "All", "layout-grid"),
+    ("image", "Images", "image"),
+    ("text", "Text", "text"),
+    ("pdf", "PDF", "file-text"),
+    ("trash", "Trash", "trash"),
+)
 IMAGE_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -44,99 +48,12 @@ IMAGE_TYPES = {
 }
 
 
-def _same_file(rel: str, sha256: str) -> Path | None:
-    """Resolve rel under originals and return it only if its bytes match sha256."""
-    orig_root = ORIGINALS.resolve()
-    file_path = (ORIGINALS / rel).resolve()
-    if not file_path.is_relative_to(orig_root) or not file_path.is_file():
-        return None
-    try:
-        with file_path.open("rb") as f:
-            if hashlib.file_digest(f, "sha256").hexdigest() != sha256:
-                return None
-    except OSError:
-        return None
-    return file_path
-
-
-def remove_file(rel: str, sha256: str) -> bool:
-    """Unlink a file under the originals, only if it still holds these bytes."""
-    file_path = _same_file(rel, sha256)
-    if file_path is None:
-        return False
-    try:
-        file_path.unlink()
-    except OSError:
-        return False
-    logging.info(f"removed {rel}")
-    return True
-
-
-def sweep(now: float | None = None) -> None:
-    """Purge trash older than a month and drop deleted content that synced back."""
-    if now is None:
-        now = time.time()
-    index_path = INDEX / "shots.sqlite3"
-    state_path = STATE / "state.sqlite3"
-    if index_path.is_file() and state_path.is_file():
-        conn = db.connect(str(index_path), readonly=True)
-        try:
-            db.attach_state(conn, str(state_path))
-            copies = conn.execute(
-                """
-                SELECT s.path, s.sha256, d.path AS trashed, d.purged_at
-                FROM shots s
-                JOIN st.deleted d ON d.sha256 = s.sha256
-                WHERE d.purged_at IS NOT NULL OR s.path != d.path
-                """
-            ).fetchall()
-        finally:
-            conn.close()
-        for row in copies:
-            # while in the trash one copy must live out the month: keep this one if the trashed file is gone
-            if row["purged_at"] is None and _same_file(row["trashed"], row["sha256"]) is None:
-                continue
-            remove_file(row["path"], row["sha256"])
-
-    if state_path.is_file():
-        state_conn = db.connect(str(state_path))
-        try:
-            expired = state_conn.execute(
-                "SELECT sha256, path FROM deleted WHERE purged_at IS NULL AND deleted_at <= ?",
-                (now - TRASH_SECONDS,),
-            ).fetchall()
-            for row in expired:
-                remove_file(row["path"], row["sha256"])
-            if expired:
-                purged_ts = int(now)
-                with db.write(state_conn):
-                    state_conn.executemany(
-                        "UPDATE deleted SET purged_at = ? WHERE sha256 = ? AND purged_at IS NULL",
-                        [(purged_ts, row["sha256"]) for row in expired],
-                    )
-        finally:
-            state_conn.close()
-
-
-def _sweep_loop(stop: threading.Event) -> None:
-    """Run sweep every minute until stopped, logging errors so one failure does not kill it."""
-    while not stop.is_set():
-        try:
-            sweep()
-        except Exception:
-            logging.exception("unexpected error during trash sweep")
-        stop.wait(60)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Migrate the state database on startup and run the periodic trash sweep."""
-    STATE.mkdir(parents=True, exist_ok=True)
-    state_conn = db.connect(str(STATE / "state.sqlite3"))
-    try:
-        db.migrate(state_conn, db.STATE_MIGRATIONS)
-    finally:
-        state_conn.close()
+    paths.STATE.mkdir(parents=True, exist_ok=True)
+    with state_db() as st:
+        db.migrate(st, db.STATE_MIGRATIONS)
     stop = threading.Event()
     thread = threading.Thread(target=_sweep_loop, args=(stop,), daemon=True)
     thread.start()
@@ -162,11 +79,6 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Robots-Tag": "noindex",
 }
-
-
-def format_date(ts: int) -> str:
-    """27 Nov 2026, local time; the image has no locale, so months are English."""
-    return f"{datetime.fromtimestamp(ts):%-d %b %Y}"
 
 
 def image_suffix(head: bytes) -> str | None:
@@ -219,11 +131,11 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 def get_db():
     """Provide a read-only database connection per request."""
     try:
-        conn = db.connect(str(INDEX / "shots.sqlite3"), readonly=True)
+        conn = db.connect(str(paths.INDEX / "shots.sqlite3"), readonly=True)
     except sqlite3.OperationalError:
         raise HTTPException(status_code=503, detail="The index is not ready yet")
     try:
-        db.attach_state(conn, str(STATE / "state.sqlite3"))
+        db.attach_state(conn, str(paths.STATE / "state.sqlite3"))
     except sqlite3.OperationalError:
         conn.close()
         raise HTTPException(status_code=503, detail="The index is not ready yet")
@@ -354,14 +266,7 @@ def index(
             fallback = "Last day" if days_left <= 1 else f"{days_left} days left"
         elif q:
             matches = search.matching_lines(conn, row["id"], q)
-            if matches:
-                fallback = matches[0]["text"]
-            elif row_kind == "text":
-                fallback = first_line or fn
-            elif row_kind == "pdf":
-                fallback = fn
-            else:
-                fallback = format_date(row["taken_at"])
+            fallback = matches[0]["text"] if matches else shot_fallback(conn, row, first_line)
         else:
             fallback = shot_fallback(conn, row, first_line)
 
@@ -395,50 +300,17 @@ def index(
     counts = search.kind_counts(conn) if not q else None
     filters = [
         {
-            "key": "all",
-            "label": "All",
-            "icon": "layout-grid",
-            "href": page_url(q),
-            "count": counts["all"] if counts is not None else None,
-            "active": kind_val is None and not trash,
-        },
-        {
-            "key": "image",
-            "label": "Images",
-            "icon": "image",
-            "href": page_url(q, "image", trash),
-            "count": counts["image"] if counts is not None else None,
-            "active": kind_val == "image",
-        },
-        {
-            "key": "text",
-            "label": "Text",
-            "icon": "text",
-            "href": page_url(q, "text", trash),
-            "count": counts["text"] if counts is not None else None,
-            "active": kind_val == "text",
-        },
-        {
-            "key": "pdf",
-            "label": "PDF",
-            "icon": "file-text",
-            "href": page_url(q, "pdf", trash),
-            "count": counts["pdf"] if counts is not None else None,
-            "active": kind_val == "pdf",
-        },
-        {
-            "key": "trash",
-            "label": "Trash",
-            "icon": "trash",
-            "href": page_url(q, kind_val, not trash),
-            "count": counts["trash"] if counts is not None else None,
-            "active": trash,
-        },
+            "key": key,
+            "label": label,
+            "icon": icon,
+            "href": page_url(q) if key == "all" else page_url(q, kind_val, not trash) if key == "trash" else page_url(q, key, trash),
+            "count": counts[key] if counts is not None else None,
+            "active": (kind_val is None and not trash) if key == "all" else trash if key == "trash" else kind_val == key,
+        }
+        for key, label, icon in FILTERS
     ]
-    # trash takes precedence on the chip so the user still sees they are viewing the trash
-    active_filter = next((f for f in filters if f["key"] == "trash" and f["active"]), None)
-    if active_filter is None:
-        active_filter = next((f for f in filters if f["key"] == kind_val and f["active"]), None)
+    # trash is last, so reversing gives it precedence on the chip
+    active_filter = next((f for f in reversed(filters) if f["active"] and f["key"] != "all"), None)
 
     return templates.TemplateResponse(
         request,
@@ -543,9 +415,8 @@ def get_file(shot_id: int, conn=Depends(get_db)):
     if row is None:
         raise HTTPException(status_code=404, detail="Not Found")
 
-    orig_root = ORIGINALS.resolve()
-    file_path = (ORIGINALS / row["path"]).resolve()
-    if not file_path.is_relative_to(orig_root) or not file_path.is_file():
+    file_path = paths.resolve_original(row["path"])
+    if file_path is None:
         raise HTTPException(status_code=404, detail="Not Found")
 
     headers = {"Cache-Control": "private, max-age=86400"}
@@ -568,7 +439,7 @@ def get_thumb(shot_id: int, conn=Depends(get_db)):
         f"SELECT s.kind FROM shots s WHERE s.id = ? AND {search.SERVABLE}",
         (shot_id,),
     ).fetchone()
-    thumb_path = INDEX / "thumbs" / f"{shot_id}.webp"
+    thumb_path = paths.INDEX / "thumbs" / f"{shot_id}.webp"
     if row is None or row["kind"] != "image" or not thumb_path.is_file():
         raise HTTPException(status_code=404, detail="Not Found")
 
@@ -590,15 +461,11 @@ def delete_shots(body: IdsBody, conn=Depends(get_db)):
 
     batch = secrets.token_hex(16)
     now = int(time.time())
-    state_conn = db.connect(str(STATE / "state.sqlite3"))
-    try:
-        with db.write(state_conn):
-            state_conn.executemany(
-                "INSERT OR IGNORE INTO deleted (sha256, path, batch, deleted_at) VALUES (?, ?, ?, ?)",
-                [(row["sha256"], row["path"], batch, now) for row in rows],
-            )
-    finally:
-        state_conn.close()
+    with state_db() as st, db.write(st):
+        st.executemany(
+            "INSERT OR IGNORE INTO deleted (sha256, path, batch, deleted_at) VALUES (?, ?, ?, ?)",
+            [(row["sha256"], row["path"], batch, now) for row in rows],
+        )
     return {"batch": batch, "deleted": [row["id"] for row in rows]}
 
 
@@ -615,27 +482,15 @@ def restore_shots(body: RestoreBody, conn=Depends(get_db)):
         if not shas:
             raise HTTPException(status_code=404, detail="Nothing to restore")
         sha_placeholders = ",".join("?" * len(shas))
-        state_conn = db.connect(str(STATE / "state.sqlite3"))
-        try:
-            with db.write(state_conn):
-                cur = state_conn.execute(
-                    f"DELETE FROM deleted WHERE sha256 IN ({sha_placeholders}) AND purged_at IS NULL",
-                    shas,
-                )
-                restored = cur.rowcount
-        finally:
-            state_conn.close()
+        where, params = f"sha256 IN ({sha_placeholders})", shas
     else:
-        state_conn = db.connect(str(STATE / "state.sqlite3"))
-        try:
-            with db.write(state_conn):
-                cur = state_conn.execute(
-                    "DELETE FROM deleted WHERE batch = ? AND purged_at IS NULL",
-                    (body.batch,),
-                )
-                restored = cur.rowcount
-        finally:
-            state_conn.close()
+        where, params = "batch = ?", (body.batch,)
+
+    with state_db() as st, db.write(st):
+        restored = st.execute(
+            f"DELETE FROM deleted WHERE {where} AND purged_at IS NULL",
+            params,
+        ).rowcount
     if restored == 0:
         raise HTTPException(status_code=404, detail="Nothing to restore")
     return {"restored": restored}
@@ -656,15 +511,11 @@ def purge_shots(body: IdsBody, conn=Depends(get_db)):
     for row in rows:
         remove_file(row["path"], row["sha256"])
 
-    state_conn = db.connect(str(STATE / "state.sqlite3"))
-    try:
-        with db.write(state_conn):
-            state_conn.executemany(
-                "UPDATE deleted SET purged_at = ? WHERE sha256 = ? AND purged_at IS NULL",
-                [(now, row["sha256"]) for row in rows],
-            )
-    finally:
-        state_conn.close()
+    with state_db() as st, db.write(st):
+        st.executemany(
+            "UPDATE deleted SET purged_at = ? WHERE sha256 = ? AND purged_at IS NULL",
+            [(now, row["sha256"]) for row in rows],
+        )
     return {"purged": len(rows)}
 
 
@@ -685,21 +536,17 @@ def set_title(shot_id: int, body: TitleBody, conn=Depends(get_db)):
     if not row["sha256"]:
         raise HTTPException(status_code=503, detail="Still indexing, try again in a minute")
 
-    state_conn = db.connect(str(STATE / "state.sqlite3"))
-    try:
-        with db.write(state_conn):
-            if not clean:
-                state_conn.execute("DELETE FROM titles WHERE sha256 = ?", (row["sha256"],))
-            else:
-                state_conn.execute(
-                    """
-                    INSERT INTO titles (sha256, title, folded) VALUES (?, ?, ?)
-                    ON CONFLICT(sha256) DO UPDATE SET title = excluded.title, folded = excluded.folded
-                    """,
-                    (row["sha256"], clean, text.fold(clean)),
-                )
-    finally:
-        state_conn.close()
+    with state_db() as st, db.write(st):
+        if not clean:
+            st.execute("DELETE FROM titles WHERE sha256 = ?", (row["sha256"],))
+        else:
+            st.execute(
+                """
+                INSERT INTO titles (sha256, title, folded) VALUES (?, ?, ?)
+                ON CONFLICT(sha256) DO UPDATE SET title = excluded.title, folded = excluded.folded
+                """,
+                (row["sha256"], clean, text.fold(clean)),
+            )
 
     return {"title": clean, "caption": clean or shot_fallback(conn, row)}
 
@@ -787,18 +634,17 @@ async def upload(request: Request):
         raise HTTPException(status_code=413, detail="Too large")
 
     digest = hashlib.sha256(raw).hexdigest()
-    state_path = STATE / "state.sqlite3"
+    state_path = paths.STATE / "state.sqlite3"
     if state_path.is_file():
-        state_conn = db.connect(str(state_path))
-        try:
-            tomb = state_conn.execute(
+        with state_db() as st:
+            tomb = st.execute(
                 "SELECT path, purged_at FROM deleted WHERE sha256 = ?",
                 (digest,),
             ).fetchone()
             if tomb is not None:
-                restoring = tomb["purged_at"] is None and _same_file(tomb["path"], digest) is not None
-                with db.write(state_conn):
-                    state_conn.execute("DELETE FROM deleted WHERE sha256 = ?", (digest,))
+                restoring = tomb["purged_at"] is None and same_file(tomb["path"], digest) is not None
+                with db.write(st):
+                    st.execute("DELETE FROM deleted WHERE sha256 = ?", (digest,))
                 if restoring:
                     return JSONResponse(
                         {
@@ -809,24 +655,22 @@ async def upload(request: Request):
                         },
                         status_code=200,
                     )
-        finally:
-            state_conn.close()
 
     # the name is only a label: no folders, no odd characters, the extension the content calls for
     stem = Path(raw_name.replace("\\", "/")).stem
     stem = re.sub(r"[^\w .-]", "_", stem).strip(" .")[:100] or "screenshot"
-    folder = ORIGINALS / "uploads"
+    folder = paths.ORIGINALS / "uploads"
     folder.mkdir(parents=True, exist_ok=True)
     rel = f"uploads/{stem}{suffix}"
-    target, n = ORIGINALS / rel, 1
-    index_path = INDEX / "shots.sqlite3"
+    target, n = paths.ORIGINALS / rel, 1
+    index_path = paths.INDEX / "shots.sqlite3"
     idx_conn = db.connect(str(index_path), readonly=True) if index_path.is_file() else None
     try:
         # skip paths already in the index too so /status by path always refers to one upload
         while target.exists() or (idx_conn is not None and _path_in_index(idx_conn, rel)):
             n += 1
             rel = f"uploads/{stem}-{n}{suffix}"
-            target = ORIGINALS / rel
+            target = paths.ORIGINALS / rel
     finally:
         if idx_conn is not None:
             idx_conn.close()

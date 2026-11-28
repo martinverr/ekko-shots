@@ -1,4 +1,6 @@
 // left-edge file-type filter panel with hover dwell, pinned button mode, and touch drawer scrim
+import { timer } from "./lib.js";
+
 const root = document.documentElement;
 const main = document.querySelector("main");
 const panel = document.querySelector("#filters");
@@ -7,24 +9,12 @@ const scrim = document.querySelector(".filters-scrim");
 const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
 
 let mode = null; // null | "edge" | "pinned"
-let openTimer = 0;
-let closeTimer = 0;
-
-function clearOpenTimer() {
-  if (!openTimer) return;
-  clearTimeout(openTimer);
-  openTimer = 0;
-}
-
-function clearCloseTimer() {
-  if (!closeTimer) return;
-  clearTimeout(closeTimer);
-  closeTimer = 0;
-}
+const openTimer = timer();
+const closeTimer = timer();
 
 function clearTimers() {
-  clearOpenTimer();
-  clearCloseTimer();
+  openTimer.clear();
+  closeTimer.clear();
 }
 
 function isBlocked() {
@@ -85,19 +75,16 @@ if (panel && btn) {
     (e) => {
       if (!finePointer.matches || e.pointerType === "touch") return;
       if (isBlocked() || e.buttons !== 0 || mode === "pinned") {
-        clearOpenTimer();
+        openTimer.clear();
         return;
       }
       if (mode === null) {
         if (e.clientX < 32) {
-          if (!openTimer) {
-            openTimer = setTimeout(() => {
-              openTimer = 0;
-              if (!isBlocked() && mode === null) open("edge");
-            }, 80);
-          }
+          openTimer.set(() => {
+            if (!isBlocked() && mode === null) open("edge");
+          }, 80);
         } else {
-          clearOpenTimer();
+          openTimer.clear();
         }
         return;
       }
@@ -105,10 +92,9 @@ if (panel && btn) {
         const right = panel.getBoundingClientRect().right;
         const inZone = panel.contains(e.target) || e.clientX < right + 48;
         if (inZone) {
-          clearCloseTimer();
-        } else if (!closeTimer) {
-          closeTimer = setTimeout(() => {
-            closeTimer = 0;
+          closeTimer.clear();
+        } else {
+          closeTimer.set(() => {
             if (mode === "edge") close();
           }, 400);
         }
@@ -118,10 +104,9 @@ if (panel && btn) {
   );
 
   root.addEventListener("pointerleave", () => {
-    clearOpenTimer();
-    if (mode === "edge" && !closeTimer) {
-      closeTimer = setTimeout(() => {
-        closeTimer = 0;
+    openTimer.clear();
+    if (mode === "edge") {
+      closeTimer.set(() => {
         if (mode === "edge") close();
       }, 400);
     }

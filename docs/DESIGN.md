@@ -1,4 +1,4 @@
-# shots: design
+# ekko-shots: design
 
 Find a screenshot, note or PDF again by typing words it contains.
 The numbers in "OCR" come from `bench/` on this machine.
@@ -59,12 +59,16 @@ search.py    query -> items, visibility scopes, kind counts, and lines to match
 ocr.py       image -> lines with boxes; tiling of tall captures
 worker.py    scan loop: images, text, PDFs, tombstoned stubs, hash backfill, removals
 access.py    Cloudflare Access token check
-web.py       FastAPI app and periodic trash sweep
+web.py       FastAPI app: routes, uploads, security headers
+trash.py     30-day purge sweep, guarded file removal, state db helper
+paths.py     originals, index and state roots
 backup.py    incremental backup of state.sqlite3 with integrity check and dump fingerprint
 templates/   Jinja2 (base.html, index.html, shot.html, macros.html, icons.svg)
-static/      style.css, fonts/, and 10 vanilla ES modules under js/
+static/      style.css, fonts/, and 11 vanilla ES modules under js/
 tests/       pytest
+e2e/         Playwright browser suite and screenshot diff against dev
 docker/      Dockerfile: one image, used by web, worker and backup
+compose.yaml web, worker, webdav and the one-off backup on one machine
 bench/       OCR benchmark: pages, rendered screenshots, bench.py
 ```
 
@@ -224,24 +228,12 @@ screenshot taken during a backlog is searchable in about a minute, not after the
 
 ## Web
 
-FastAPI + Jinja2 server-rendered pages, plus 10 vanilla ES modules under `static/js/` with no
+FastAPI + Jinja2 server-rendered pages, plus 11 vanilla ES modules under `static/js/` with no
 build step. React/Preact/Lit would add a Node build stage, client routing or dual renderers for
 two pages; Alpine needs `unsafe-eval` or a CSP build. Markup lives in Jinja and `<template>`
 elements (JS never writes `innerHTML` with data); grid events delegate on `main` so swapping
 `#results` needs no re-binding.
 
-| Module | Job |
-|---|---|
-| `lib.js` | `send()` JSON fetch, `refreshGrid()` `#results` swap, `announce()` live region |
-| `toast.js` | dock popover placement (`homeDock()`) and auto-hiding `toast()` |
-| `rename.js` | inline title editor (`editTitle()`) shared by grid captions and viewer |
-| `theme.js` | light/dark toggle backed by `theme` cookie |
-| `add.js` | Add box popover, file picker, window drag-and-drop, clipboard paste |
-| `tray.js` | XHR upload queue, `/status` polling, dock tray, `sessionStorage` resume |
-| `grid.js` | hover actions, selection mode, bulk delete/restore/purge, undo handoff, modal preview |
-| `scrubber.js` | right-edge month scrubber, drag/jump, `--dock-h` clearance |
-| `filters.js` | left-edge file-type/trash filter panel, dwell reveal, pinned drawer/scrim |
-| `viewer.js` | copy text, inline rename, delete, restore, armed delete-forever, Esc/empty close |
 
 | Route | Returns / Does |
 |---|---|
@@ -342,26 +334,14 @@ elements (JS never writes `innerHTML` with data); grid events delegate on `main`
 
 ### Look and motion
 
-- Colour tokens in `light-dark()` pairs; a cookie (`theme=light|dark`) lets the server
-  render `data-theme` on `<html>` with no flash and no inline script (follows system when unset).
-  One blue accent for actions, focus, selection and progress; green and red only for done and
-  error/delete; cool grey surfaces. Parts are told apart by spacing and three type roles (label,
-  body, quiet secondary), with a 1 px hairline on tiles.
-- Uniform 9:16 tiles cropped from the top (`object-fit: cover; object-position: top`); text tiles
-  show the first 600 chars with a bottom fade mask; PDF tiles show an icon and page count. Icons
-  come from one inline Lucide SVG sprite (`templates/icons.svg`, ISC); icon-only buttons carry
-  matching `aria-label` and `data-tip` tooltips (500 ms hover delay, immediate on keyboard
-  focus). Floating layers (dock bar/toast/tray, Add box, filter panel, scrubber labels) sit on
-  `--float` with `--shadow-float`; only the sticky top bar uses `backdrop-filter: blur(16px)`.
-- Motion stays within 240 ms (`--ease-out` and `--ease-drawer`): pointer hover lift `1.03`
-  (200 ms), press `0.98`/`0.97` (140 ms), selection shrink `0.9` (200 ms), floating enter/exit
-  with `@starting-style` and `allow-discrete` (240 ms / 150 ms), Add box scale from top-right
-  (180 ms / 120 ms), preview fade + `0.98` scale (180 ms / 120 ms), filter panel slide
-  (240 ms / 180 ms), scrubber fade/slide (200 ms / 150 ms), arriving/leaving cell fades
-  (240 ms / 160 ms), copy icon swap (150 ms), and spinner rotation. `prefers-reduced-motion`
-  keeps opacity fades, drops movement/scaling, and pulses the spinner instead of rotating. No
-  theme colour fade, no grid stagger on load, no sibling reflow on delete, no tray collapse
-  height animation, no scrubber thumb easing, and no `will-change`.
+- Colour tokens in `light-dark()` pairs; a `theme` cookie lets the server render `data-theme` with
+  no flash and no inline script (system setting when unset). One blue accent; green and red only
+  for done and delete. Parts are told apart by spacing and type rather than boxes.
+- 9:16 tiles cropped from the top; text tiles show their first lines, PDF tiles an icon and page
+  count. Icons are one inline Lucide sprite (ISC), each icon-only button with a label and tooltip.
+- Motion only where it explains something (hover and press, layers entering and leaving, edge
+  tools sliding in, progress), `transform`/`opacity` only, under 250 ms, with a reduced-motion
+  variant that keeps fades and drops movement.
 
 ## Access
 
@@ -376,7 +356,13 @@ Meant to sit behind a Cloudflare Access application, reached through a Cloudflar
 - The port is published on loopback only. The WebDAV port is published on the
   LAN address only, with its own user and password, and cannot be reached from the tunnel.
 
+## Running
+
+`compose.yaml` runs `worker`, `web` and `webdav` with three named volumes, plus a one-off `backup`
+service; how to set it up is in the README.
+
 ## Later, not now
 
 OCR of scanned PDFs, PDF page previews, web pages, tags, the PC as a second source, a
 notification when the worker stops, backups of original files if the server ever becomes the only copy.
+Requests already asked for: `docs/BACKLOG.md`.

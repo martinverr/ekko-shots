@@ -1,17 +1,13 @@
 // single dock toast with optional action and auto-hide paused on hover, focus, or hidden tab
-import { announce } from "./lib.js";
+import { announce, pausable } from "./lib.js";
 
 const dock = document.querySelector("#dock");
 const toastEl = document.querySelector("#toast");
 const textEl = toastEl?.querySelector(".toast-text");
 const actionBtn = toastEl?.querySelector(".toast-action");
 
-let timer = 0;
-let remaining = 0;
-let startedAt = 0;
-let hovered = false;
-let focused = false;
 let currentAction = null;
+const autoHide = pausable(toastEl, hide);
 
 // a modal dialog makes everything outside it inert, so the dock lives inside the open one
 export function homeDock() {
@@ -32,55 +28,12 @@ export function homeDock() {
 const raiseDock = homeDock;
 
 function hide() {
-  clearTimeout(timer);
-  timer = 0;
-  hovered = false;
-  focused = false;
   currentAction = null;
   if (toastEl) toastEl.hidden = true;
-}
-
-function startTimer() {
-  clearTimeout(timer);
-  timer = 0;
-  if (remaining <= 0 || hovered || focused || document.hidden) return;
-  startedAt = Date.now();
-  timer = setTimeout(hide, remaining);
-}
-
-function pauseTimer() {
-  if (!timer) return;
-  clearTimeout(timer);
-  timer = 0;
-  remaining = Math.max(0, remaining - (Date.now() - startedAt));
+  autoHide.stop();
 }
 
 raiseDock();
-
-if (toastEl) {
-  toastEl.addEventListener("pointerenter", () => {
-    hovered = true;
-    pauseTimer();
-  });
-  toastEl.addEventListener("pointerleave", () => {
-    hovered = false;
-    startTimer();
-  });
-  toastEl.addEventListener("focusin", () => {
-    focused = true;
-    pauseTimer();
-  });
-  toastEl.addEventListener("focusout", (e) => {
-    if (!toastEl.contains(e.relatedTarget)) {
-      focused = false;
-      startTimer();
-    }
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) pauseTimer();
-    else startTimer();
-  });
-}
 
 actionBtn?.addEventListener("click", () => {
   const fn = currentAction;
@@ -90,10 +43,6 @@ actionBtn?.addEventListener("click", () => {
 
 export function toast(text, { action, onAction, ms = 5000 } = {}) {
   if (!toastEl || !textEl || !actionBtn) return;
-  clearTimeout(timer);
-  timer = 0;
-  remaining = ms;
-  startedAt = 0;
   textEl.textContent = text;
   if (action) {
     actionBtn.textContent = action;
@@ -107,5 +56,5 @@ export function toast(text, { action, onAction, ms = 5000 } = {}) {
   raiseDock();
   toastEl.hidden = false;
   announce(text);
-  startTimer();
+  autoHide.start(ms);
 }

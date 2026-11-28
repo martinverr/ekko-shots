@@ -12,6 +12,7 @@ import jwt
 import pytest
 
 import db
+import trash
 from tests.conftest import insert_shot
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -96,6 +97,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SHOTS_STATE", str(state_dir))
     monkeypatch.setenv("SHOTS_AUTH", "off")
 
+    import paths
+    monkeypatch.setattr(paths, "INDEX", index_dir)
+    monkeypatch.setattr(paths, "ORIGINALS", originals_dir)
+    monkeypatch.setattr(paths, "STATE", state_dir)
     import access
     importlib.reload(access)
     import web
@@ -304,6 +309,7 @@ def test_viewer_script_served(env):
         "/static/js/toast.js",
         "/static/js/rename.js",
         "/static/js/grid.js",
+        "/static/js/preview.js",
         "/static/js/filters.js",
         "/static/js/scrubber.js",
         "/static/js/add.js",
@@ -374,6 +380,9 @@ def test_missing_database_gives_503(tmp_path, monkeypatch):
     monkeypatch.setenv("SHOTS_STATE", str(empty_state))
     monkeypatch.setenv("SHOTS_AUTH", "off")
 
+    import paths
+    monkeypatch.setattr(paths, "INDEX", empty_index)
+    monkeypatch.setattr(paths, "STATE", empty_state)
     import access
     importlib.reload(access)
     import web
@@ -846,18 +855,18 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
         sconn.close()
 
     # before 30 days keeps the file and purged_at stays NULL
-    web.sweep(now=deleted_at + web.TRASH_SECONDS - 1)
+    trash.sweep(now=deleted_at + web.TRASH_SECONDS - 1)
     assert (env.originals_dir / "keep.png").is_file()
 
     # synced-back copy at another path is removed at once, original stays
     (env.originals_dir / "dup.png").write_bytes(payload)
     insert_shot(env.conn, path="dup.png", taken_at=9201, lines=[], sha256=sha)
-    web.sweep(now=deleted_at + 10)
+    trash.sweep(now=deleted_at + 10)
     assert not (env.originals_dir / "dup.png").exists()
     assert (env.originals_dir / "keep.png").is_file()
 
     # after 30 days removes the trashed file and sets purged_at
-    web.sweep(now=deleted_at + web.TRASH_SECONDS)
+    trash.sweep(now=deleted_at + web.TRASH_SECONDS)
     assert not (env.originals_dir / "keep.png").exists()
     sconn = db.connect(str(env.state_dir / "state.sqlite3"), readonly=True)
     try:
@@ -869,7 +878,7 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
     # any copy after the purge is removed at once
     (env.originals_dir / "dup2.png").write_bytes(payload)
     insert_shot(env.conn, path="dup2.png", taken_at=9202, lines=[], sha256=sha)
-    web.sweep(now=deleted_at + web.TRASH_SECONDS + 5)
+    trash.sweep(now=deleted_at + web.TRASH_SECONDS + 5)
     assert not (env.originals_dir / "dup2.png").exists()
 
     # changed bytes on disk are kept
@@ -879,7 +888,7 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
     id_changed = insert_shot(env.conn, path="changed.png", taken_at=9203, lines=[], sha256=sha_changed)
     env.client.post("/delete", json={"ids": [id_changed]}, headers=SAME_ORIGIN)
     (env.originals_dir / "changed.png").write_bytes(b"replaced-bytes")
-    web.sweep(now=int(time.time()) + web.TRASH_SECONDS + 10)
+    trash.sweep(now=int(time.time()) + web.TRASH_SECONDS + 10)
     assert (env.originals_dir / "changed.png").is_file()
 
     # path outside originals is never unlinked
@@ -890,7 +899,7 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
     with db.write(env.conn):
         env.conn.execute("UPDATE shots SET sha256 = ? WHERE id = ?", (outside_sha, env.id_outside))
     env.client.post("/delete", json={"ids": [env.id_outside]}, headers=SAME_ORIGIN)
-    web.sweep(now=int(time.time()) + web.TRASH_SECONDS + 10)
+    trash.sweep(now=int(time.time()) + web.TRASH_SECONDS + 10)
     assert outside_file.is_file()
     assert web.remove_file("../outside.png", outside_sha) is False
 
@@ -908,19 +917,18 @@ def test_sweep_keeps_a_duplicate_while_the_trashed_copy_is_gone(env):
 
     # a mirroring sync removed the trashed file: the other copy is all that is left
     (env.originals_dir / "first.png").unlink()
-    web.sweep(now=time.time())
+    trash.sweep(now=time.time())
     assert (env.originals_dir / "second.png").is_file()
 
     # with the trashed file back, the duplicate goes as usual
     (env.originals_dir / "first.png").write_bytes(payload)
-    web.sweep(now=time.time())
+    trash.sweep(now=time.time())
     assert not (env.originals_dir / "second.png").exists()
     assert (env.originals_dir / "first.png").is_file()
 
 
 def test_sweep_loop_logs_and_continues(monkeypatch, caplog):
     import threading
-    import web
 
     stop = threading.Event()
     calls = 0
@@ -932,11 +940,11 @@ def test_sweep_loop_logs_and_continues(monkeypatch, caplog):
             raise RuntimeError("boom")
         stop.set()
 
-    monkeypatch.setattr(web, "sweep", fake_sweep)
+    monkeypatch.setattr(trash, "sweep", fake_sweep)
     monkeypatch.setattr(stop, "wait", lambda timeout: False)
 
     with caplog.at_level("ERROR"):
-        web._sweep_loop(stop)
+        trash._sweep_loop(stop)
 
     assert calls == 2
     assert "boom" in caplog.text

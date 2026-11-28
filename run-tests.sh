@@ -3,5 +3,5 @@
 set -e
 cd "$(dirname "$0")"
 
-docker build -q -f docker/Dockerfile -t shots:test .
-docker run --rm --network none shots:test python -m pytest -q -p no:cacheprovider "$@"
+docker build -q -f docker/Dockerfile -t ekko-shots:test .
+docker run --rm --network none ekko-shots:test python -m pytest -q -p no:cacheprovider "$@"

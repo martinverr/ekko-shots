@@ -1,4 +1,4 @@
-// shared fetch and screen-reader announcement helpers
+// shared fetch, storage, timer, grid refresh, and screen-reader helpers
 
 export function announce(text) {
   const el = document.querySelector("#announce");
@@ -8,6 +8,122 @@ export function announce(text) {
   requestAnimationFrame(() => {
     el.textContent = text;
   });
+}
+
+export function stash(key, value) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // ignore storage errors when private mode blocks sessionStorage
+  }
+}
+
+export function unstash(key) {
+  try {
+    const value = sessionStorage.getItem(key);
+    if (value !== null) sessionStorage.removeItem(key);
+    return value || "";
+  } catch {
+    return "";
+  }
+}
+
+export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function timer() {
+  let id = 0;
+  return {
+    set(fn, ms) {
+      if (id) return;
+      id = setTimeout(() => {
+        id = 0;
+        fn();
+      }, ms);
+    },
+    clear() {
+      if (!id) return;
+      clearTimeout(id);
+      id = 0;
+    },
+  };
+}
+
+export function pausable(el, onDone) {
+  if (!el) return { start() {}, stop() {}, get active() { return false; } };
+  let id = 0;
+  let remaining = 0;
+  let startedAt = 0;
+  let hovered = false;
+  let focused = false;
+
+  function resume() {
+    clearTimeout(id);
+    id = 0;
+    if (remaining <= 0 || hovered || focused || document.hidden) return;
+    startedAt = Date.now();
+    id = setTimeout(() => {
+      id = 0;
+      remaining = 0;
+      hovered = false;
+      focused = false;
+      onDone();
+    }, remaining);
+  }
+
+  function pause() {
+    if (!id) return;
+    clearTimeout(id);
+    id = 0;
+    remaining = Math.max(0, remaining - (Date.now() - startedAt));
+  }
+
+  function stop() {
+    clearTimeout(id);
+    id = 0;
+    remaining = 0;
+    startedAt = 0;
+    if (el.hidden) {
+      hovered = false;
+      focused = false;
+    }
+  }
+
+  el.addEventListener("pointerenter", () => {
+    hovered = true;
+    pause();
+  });
+  el.addEventListener("pointerleave", () => {
+    hovered = false;
+    resume();
+  });
+  el.addEventListener("focusin", () => {
+    focused = true;
+    pause();
+  });
+  el.addEventListener("focusout", (e) => {
+    if (!el.contains(e.relatedTarget)) {
+      focused = false;
+      resume();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pause();
+    else resume();
+  });
+
+  return {
+    start(ms) {
+      clearTimeout(id);
+      id = 0;
+      remaining = ms;
+      startedAt = 0;
+      resume();
+    },
+    stop,
+    get active() {
+      return Boolean(id || remaining > 0);
+    },
+  };
 }
 
 export async function send(method, url, body) {
