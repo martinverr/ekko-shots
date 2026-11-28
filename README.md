@@ -41,19 +41,22 @@ the grid when ready, elsewhere each row links to its item.
 | `ocr.py` | image to lines of text with their boxes; cuts scrolling captures into tiles |
 | `search.py`, `text.py` | the query, visibility/trash scopes, kind counts, and the two text normalisations |
 | `web.py`, `templates/`, `static/style.css` | FastAPI app, Jinja2 pages, theme tokens and motion |
-| `static/js/lib.js` | JSON fetch helper, `#results` grid refresh, screen-reader announcements |
+| `trash.py`, `paths.py` | 30-day purge sweep and guarded file removal; the three volume roots |
+| `static/js/lib.js` | JSON fetch helper, `#results` grid refresh, announcements, storage/timer/auto-hide helpers |
 | `static/js/toast.js` | dock popover placement and auto-hiding toast |
 | `static/js/rename.js` | inline title editor shared by grid captions and the viewer |
 | `static/js/theme.js` | light/dark theme toggle backed by the `theme` cookie |
 | `static/js/add.js` | Add box popover, file picker, window drag-and-drop, clipboard paste |
 | `static/js/tray.js` | XHR upload queue, `/status` polling, dock tray, `sessionStorage` resume |
-| `static/js/grid.js` | cell actions, selection mode, bulk delete/restore/purge, undo handoff, modal preview |
+| `static/js/grid.js` | cell actions, selection mode, bulk delete/restore/purge, undo handoff |
+| `static/js/preview.js` | modal preview: open/close with history, arrow keys, actions inside it |
 | `static/js/scrubber.js` | right-edge month scrubber and dock clearance |
 | `static/js/filters.js` | left-edge filter panel, edge dwell reveal, pinned drawer/scrim |
 | `static/js/viewer.js` | copy text, inline rename, delete, restore, armed delete-forever, Esc/empty close |
 | `access.py` | checks Cloudflare Access's signed token on every request |
 | `db.py` | SQLite schema and migrations for the index and state databases |
 | `backup.py` | incremental backup of `state.sqlite3` (integrity check, dump fingerprint, keeps 14) |
+| `e2e/` | browser suite and before/after screenshot diff against the dev stack (see `e2e/README.md`) |
 
 One Docker image runs `python worker.py`, `uvicorn web:app`, and `python backup.py`.
 

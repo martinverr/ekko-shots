@@ -59,11 +59,14 @@ search.py    query -> items, visibility scopes, kind counts, and lines to match
 ocr.py       image -> lines with boxes; tiling of tall captures
 worker.py    scan loop: images, text, PDFs, tombstoned stubs, hash backfill, removals
 access.py    Cloudflare Access token check
-web.py       FastAPI app and periodic trash sweep
+web.py       FastAPI app: routes, uploads, security headers
+trash.py     30-day purge sweep, guarded file removal, state db helper
+paths.py     originals, index and state roots
 backup.py    incremental backup of state.sqlite3 with integrity check and dump fingerprint
 templates/   Jinja2 (base.html, index.html, shot.html, macros.html, icons.svg)
-static/      style.css, fonts/, and 10 vanilla ES modules under js/
+static/      style.css, fonts/, and 11 vanilla ES modules under js/
 tests/       pytest
+e2e/         Playwright browser suite and screenshot diff against dev
 docker/      Dockerfile: one image, used by web, worker and backup
 bench/       OCR benchmark: pages, rendered screenshots, bench.py
 ```
@@ -224,7 +227,7 @@ screenshot taken during a backlog is searchable in about a minute, not after the
 
 ## Web
 
-FastAPI + Jinja2 server-rendered pages, plus 10 vanilla ES modules under `static/js/` with no
+FastAPI + Jinja2 server-rendered pages, plus 11 vanilla ES modules under `static/js/` with no
 build step. React/Preact/Lit would add a Node build stage, client routing or dual renderers for
 two pages; Alpine needs `unsafe-eval` or a CSP build. Markup lives in Jinja and `<template>`
 elements (JS never writes `innerHTML` with data); grid events delegate on `main` so swapping
@@ -232,13 +235,14 @@ elements (JS never writes `innerHTML` with data); grid events delegate on `main`
 
 | Module | Job |
 |---|---|
-| `lib.js` | `send()` JSON fetch, `refreshGrid()` `#results` swap, `announce()` live region |
+| `lib.js` | `send()` JSON fetch, `refreshGrid()` `#results` swap, `announce()` live region, `stash()`/`unstash()`, `wait()`, `timer()`, `pausable()` auto-hide |
 | `toast.js` | dock popover placement (`homeDock()`) and auto-hiding `toast()` |
 | `rename.js` | inline title editor (`editTitle()`) shared by grid captions and viewer |
 | `theme.js` | light/dark toggle backed by `theme` cookie |
 | `add.js` | Add box popover, file picker, window drag-and-drop, clipboard paste |
 | `tray.js` | XHR upload queue, `/status` polling, dock tray, `sessionStorage` resume |
-| `grid.js` | hover actions, selection mode, bulk delete/restore/purge, undo handoff, modal preview |
+| `grid.js` | hover actions, selection mode, bulk delete/restore/purge, undo handoff |
+| `preview.js` | modal preview: fetch `/s/{id}` fragment, history entry, arrow keys, close and refresh after actions |
 | `scrubber.js` | right-edge month scrubber, drag/jump, `--dock-h` clearance |
 | `filters.js` | left-edge file-type/trash filter panel, dwell reveal, pinned drawer/scrim |
 | `viewer.js` | copy text, inline rename, delete, restore, armed delete-forever, Esc/empty close |
