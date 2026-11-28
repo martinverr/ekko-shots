@@ -1,0 +1,76 @@
+# One machine: web on loopback, WebDAV for a phone's sync app, the worker in between.
+# Settings come from .env (see .env.example); README.md has the rest.
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: ekko-shots:${TAG:-local}
+  restart: unless-stopped
+
+services:
+  worker:
+    <<: *app
+    command: python worker.py
+    environment:
+      SCAN_SECONDS: ${SCAN_SECONDS:-30}
+    volumes:
+      - originals:/originals:ro
+      - index:/index
+      # writable only because SQLite readers write the WAL's -shm file
+      - state:/state
+    # OCR takes all the CPU it is given
+    cpus: ${WORKER_CPUS:-3}
+    mem_limit: 1g
+
+  web:
+    <<: *app
+    command: uvicorn web:app --host 0.0.0.0 --port 8097
+    depends_on:
+      - worker
+    environment:
+      ACCESS_TEAM: ${ACCESS_TEAM:-}
+      ACCESS_AUD: ${ACCESS_AUD:-}
+      ACCESS_EMAILS: ${ACCESS_EMAILS:-}
+      SHOTS_AUTH: ${SHOTS_AUTH:-}
+    volumes:
+      - originals:/originals
+      - index:/index
+      - state:/state
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8097}:8097"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8097/health', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
+  webdav:
+    image: rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
+    # after the worker, so the new volume gets the app image's owner (uid 1000), not root
+    depends_on:
+      - worker
+    user: "1000:1000"
+    command: ["serve", "webdav", "/originals", "--addr", ":5245", "--dir-cache-time", "5s", "--config", "/dev/null"]
+    environment:
+      RCLONE_USER: ${WEBDAV_USER:?set WEBDAV_USER in .env}
+      RCLONE_PASS: ${WEBDAV_PASS:?set WEBDAV_PASS in .env}
+    volumes:
+      - originals:/originals
+    ports:
+      - "${WEBDAV_BIND:-127.0.0.1}:${WEBDAV_PORT:-5245}:5245"
+    restart: unless-stopped
+
+  # docker compose run --rm backup, e.g. from cron
+  backup:
+    <<: *app
+    profiles: ["backup"]
+    restart: "no"
+    command: python backup.py
+    volumes:
+      - state:/state
+      - ${BACKUP_DIR:-./backups}:/backups
+
+volumes:
+  originals:
+  index:
+  state:
