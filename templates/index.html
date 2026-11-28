@@ -3,6 +3,7 @@
 {% block head %}
 <script src="/static/upload.js" defer></script>
 <script type="module" src="/static/js/theme.js"></script>
+<script type="module" src="/static/js/grid.js"></script>
 {% endblock %}
 {% block content %}
 {% set theme = request.cookies.get('theme') %}
@@ -33,17 +34,24 @@
         {% if loop.first or shot.month != loop.previtem.month %}
         <h2 class="month" id="{{ shot.month_id }}">{{ shot.month }}</h2>
         {% endif %}
-        <div class="cell" data-id="{{ shot.id }}" data-kind="image">
+        <div class="cell" data-id="{{ shot.id }}" data-kind="{{ shot.kind }}">
           <a class="cell-link" href="{{ shot.href }}" aria-labelledby="cap-{{ shot.id }}">
             <span class="thumb">
-              {% if shot.width > 0 %}
+              {% if shot.kind == 'text' %}
+                <span class="tile-text">{{ shot.preview }}</span>
+              {% elif shot.kind == 'pdf' %}
+                <span class="tile-pdf">{{ icon('file-text', 'i-lg') }}<b>PDF</b><span>{% if shot.pages %}{{ shot.pages }} {{ 'page' if shot.pages == 1 else 'pages' }}{% else %}Can't be read{% endif %}</span></span>
+              {% elif shot.width > 0 %}
                 <img src="/thumb/{{ shot.id }}" alt="" loading="lazy" width="{{ shot.thumb_w }}" height="{{ shot.thumb_h }}">
               {% else %}
                 <span class="tile-note">{{ shot.filename }}</span>
               {% endif %}
             </span>
           </a>
-          <p class="caption" id="cap-{{ shot.id }}" data-fallback="{{ shot.fallback }}">{{ shot.caption }}</p>
+          <p class="caption" data-title="{{ shot.title }}" id="cap-{{ shot.id }}" data-fallback="{{ shot.fallback }}">{{ shot.caption }}</p>
+          <div class="cell-actions">
+            <button class="cell-btn" type="button" data-rename aria-label="Rename" aria-describedby="cap-{{ shot.id }}" data-tip="Rename"><span>{{ icon('pencil', 'i-sm') }}</span></button>
+          </div>
         </div>
       {% endfor %}
     </div>

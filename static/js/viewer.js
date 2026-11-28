@@ -1,19 +1,62 @@
-// viewer interactions: copy text, plus Esc and empty-area click to close
+// viewer interactions: copy text, inline rename, delete, plus Esc and empty-area click to close
+import { announce, send } from "./lib.js";
+import { editTitle } from "./rename.js";
+import { toast } from "./toast.js";
 
-export function initViewer(root, { close }) {
+export function initViewer(root, { close, onDelete } = {}) {
   const copyBtn = root.querySelector("[data-copy]");
   if (copyBtn) {
     let timer = 0;
     copyBtn.addEventListener("click", async () => {
-      const text = copyBtn.parentElement.querySelector("pre")?.textContent ?? "";
+      const text = (root.querySelector("aside.text pre") || root.querySelector(".stage-text pre"))?.textContent ?? "";
       try {
         await navigator.clipboard.writeText(text);
         copyBtn.classList.add("is-done");
+        announce("Copied");
         clearTimeout(timer);
         timer = setTimeout(() => copyBtn.classList.remove("is-done"), 1500);
       } catch {
-        // announce("Copy failed") lands with lib.js in task 5
+        announce("Copy failed");
       }
+    });
+  }
+
+  const renameBtn = root.querySelector("[data-rename]");
+  const titleEl = root.querySelector("#title");
+  const whenEl = root.querySelector(".when");
+  if (renameBtn && titleEl) {
+    renameBtn.addEventListener("click", () => {
+      editTitle(titleEl, {
+        id: root.dataset.id,
+        button: renameBtn,
+        onSave: (data) => {
+          if (whenEl) whenEl.hidden = !data.title;
+        },
+      });
+    });
+  }
+
+  const deleteBtn = root.querySelector("[data-delete]");
+  if (deleteBtn) {
+    deleteBtn.addEventListener("click", async () => {
+      deleteBtn.disabled = true;
+      const id = Number(root.dataset.id);
+      const res = await send("POST", "/delete", { ids: [id] });
+      if (!res.ok) {
+        deleteBtn.disabled = false;
+        toast(`Couldn't delete: ${res.error}`);
+        return;
+      }
+      if (onDelete) {
+        onDelete(res.data);
+        return;
+      }
+      try {
+        sessionStorage.setItem("shots.undo", JSON.stringify({ batch: res.data.batch, count: 1, ids: [id] }));
+      } catch {
+        // ignore storage errors when private mode blocks sessionStorage
+      }
+      location.href = root.dataset.back;
     });
   }
 
@@ -27,7 +70,8 @@ export function initViewer(root, { close }) {
 
   let downOnEmpty = false;
   area.addEventListener("pointerdown", (e) => {
-    downOnEmpty = e.button === 0 && isEmpty(e.target);
+    // let an open title input blur and save before allowing empty-area close
+    downOnEmpty = e.button === 0 && isEmpty(e.target) && !root.querySelector(".title-input");
   });
   area.addEventListener("click", (e) => {
     if (downOnEmpty && isEmpty(e.target)) close();
