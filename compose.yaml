@@ -3,14 +3,14 @@
 x-app: &app
   build:
     context: .
-    dockerfile: docker/Dockerfile
+    dockerfile: Dockerfile
   image: ekko-shots:${TAG:-local}
   restart: unless-stopped
 
 services:
   worker:
     <<: *app
-    command: python worker.py
+    command: python -m ekko.worker
     environment:
       SCAN_SECONDS: ${SCAN_SECONDS:-30}
     volumes:
@@ -24,7 +24,7 @@ services:
 
   web:
     <<: *app
-    command: uvicorn web:app --host 0.0.0.0 --port 8097
+    command: uvicorn ekko.web.app:app --host 0.0.0.0 --port 8097
     depends_on:
       - worker
     environment:
@@ -65,7 +65,7 @@ services:
     <<: *app
     profiles: ["backup"]
     restart: "no"
-    command: python backup.py
+    command: python -m ekko.backup
     volumes:
       - state:/state
       - ${BACKUP_DIR:-./backups}:/backups

@@ -11,8 +11,8 @@ from pathlib import Path
 
 import cv2
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-import ocr  # noqa: E402
+sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
+from ekko.worker import ocr  # noqa: E402
 
 HERE = Path(__file__).parent
 

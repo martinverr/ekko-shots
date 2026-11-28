@@ -1,5 +1,9 @@
 .git
 bench/png
-__pycache__
-.pytest_cache
+**/__pycache__
+**/.pytest_cache
+*.py[cod]
 plans
+/tests/e2e/out
+.env
+backups

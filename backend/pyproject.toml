@@ -1,0 +1,9 @@
+[project]
+name = "ekko-shots"
+version = "0.1.0"
+requires-python = ">=3.14"
+# runtime dependencies stay pinned in requirements.txt so the Docker install layer caches
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

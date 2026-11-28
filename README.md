@@ -59,32 +59,53 @@ the grid when ready, elsewhere each row links to its item.
 
 ## Code
 
+```
+backend/
+  ekko/
+    config.py, db.py, auth.py, backup.py
+    search/        query.py, text.py
+    worker/        scan.py, extract.py, ocr.py, __main__.py
+    web/           app.py, deps.py, trash.py, routes/ (pages, files, items, upload)
+  tests/           pytest suite
+  pyproject.toml, requirements.txt
+frontend/
+  templates/       Jinja2 pages, macros, SVG icon sprite
+  static/          css/style.css, fonts/, js/ (11 vanilla ES modules)
+tests/e2e/         Playwright browser suite and screenshot diff
+scripts/           test.sh, dev.sh, seed.sh, e2e.sh, screens.sh
+bench/             OCR benchmark pages, captures and bench.py
+docs/              DESIGN.md, BACKLOG.md
+Dockerfile, compose.yaml
+```
+
 | File / Folder | Does |
 |---|---|
-| `worker.py` | watches `originals`, indexes images/text/PDFs, stubs tombstoned content, forgets missing paths |
-| `ocr.py` | image to lines of text with their boxes; cuts scrolling captures into tiles |
-| `search.py`, `text.py` | the query, visibility/trash scopes, kind counts, and the two text normalisations |
-| `web.py`, `templates/`, `static/style.css` | FastAPI app, Jinja2 pages, theme tokens and motion |
-| `trash.py`, `paths.py` | 30-day purge sweep and guarded file removal; the three volume roots |
-| `static/js/lib.js` | JSON fetch helper, `#results` grid refresh, announcements, storage/timer/auto-hide helpers |
-| `static/js/toast.js` | dock popover placement and auto-hiding toast |
-| `static/js/rename.js` | inline title editor shared by grid captions and the viewer |
-| `static/js/theme.js` | light/dark theme toggle backed by the `theme` cookie |
-| `static/js/add.js` | Add box popover, file picker, window drag-and-drop, clipboard paste |
-| `static/js/tray.js` | XHR upload queue, `/status` polling, dock tray, `sessionStorage` resume |
-| `static/js/grid.js` | cell actions, selection mode, bulk delete/restore/purge, undo handoff |
-| `static/js/preview.js` | modal preview: open/close with history, arrow keys, actions inside it |
-| `static/js/scrubber.js` | right-edge month scrubber and dock clearance |
-| `static/js/filters.js` | left-edge filter panel, edge dwell reveal, pinned drawer/scrim |
-| `static/js/viewer.js` | copy text, inline rename, delete, restore, armed delete-forever, Esc/empty close |
-| `access.py` | checks Cloudflare Access's signed token on every request |
-| `db.py` | SQLite schema and migrations for the index and state databases |
-| `backup.py` | incremental backup of `state.sqlite3` (integrity check, dump fingerprint, keeps 14) |
-| `e2e/` | browser suite and before/after screenshot diff against a throwaway dev stack (see `e2e/README.md`) |
+| `backend/ekko/worker/scan.py` | watches `originals`, indexes items, stubs tombstoned content, forgets missing paths |
+| `backend/ekko/worker/extract.py` | reads text/Markdown and PDFs; scales image thumbnails |
+| `backend/ekko/worker/ocr.py` | image to lines of text with their boxes; cuts scrolling captures into tiles |
+| `backend/ekko/search/query.py`, `text.py` | the query, visibility/trash scopes, kind counts, and the two text normalisations |
+| `backend/ekko/web/app.py`, `deps.py`, `routes/` | FastAPI app, middleware, shared dependencies, and page/file/item/upload routers |
+| `frontend/templates/`, `frontend/static/css/style.css` | Jinja2 pages, theme tokens and motion |
+| `backend/ekko/web/trash.py`, `config.py` | 30-day purge sweep and guarded file removal; the three volume roots |
+| `frontend/static/js/lib.js` | JSON fetch helper, `#results` grid refresh, announcements, storage/timer/auto-hide helpers |
+| `frontend/static/js/toast.js` | dock popover placement and auto-hiding toast |
+| `frontend/static/js/rename.js` | inline title editor shared by grid captions and the viewer |
+| `frontend/static/js/theme.js` | light/dark theme toggle backed by the `theme` cookie |
+| `frontend/static/js/add.js` | Add box popover, file picker, window drag-and-drop, clipboard paste |
+| `frontend/static/js/tray.js` | XHR upload queue, `/status` polling, dock tray, `sessionStorage` resume |
+| `frontend/static/js/grid.js` | cell actions, selection mode, bulk delete/restore/purge, undo handoff |
+| `frontend/static/js/preview.js` | modal preview: open/close with history, arrow keys, actions inside it |
+| `frontend/static/js/scrubber.js` | right-edge month scrubber and dock clearance |
+| `frontend/static/js/filters.js` | left-edge filter panel, edge dwell reveal, pinned drawer/scrim |
+| `frontend/static/js/viewer.js` | copy text, inline rename, delete, restore, armed delete-forever, Esc/empty close |
+| `backend/ekko/auth.py` | checks Cloudflare Access's signed token on every request |
+| `backend/ekko/db.py` | SQLite schema and migrations for the index and state databases |
+| `backend/ekko/backup.py` | incremental backup of `state.sqlite3` (integrity check, dump fingerprint, keeps 14) |
+| `tests/e2e/` | browser suite and before/after screenshot diff against a throwaway dev stack (see `tests/e2e/README.md`) |
 
-One Docker image runs `python worker.py`, `uvicorn web:app`, and `python backup.py`; `compose.yaml` wires them up.
+One Docker image runs `python -m ekko.worker`, `uvicorn ekko.web.app:app`, and `python -m ekko.backup`; `compose.yaml` wires them up.
 
 ## Tests
 
-`./run-tests.sh` builds the image and runs pytest inside it, with the network off. The browser suite
-in `e2e/` drives a real Chromium against a throwaway stack.
+`scripts/test.sh` builds the image and runs pytest inside it, with the network off. The browser suite
+in `tests/e2e/` (`scripts/dev.sh`, `scripts/seed.sh`, `scripts/e2e.sh`) drives a real Chromium against a throwaway stack.
