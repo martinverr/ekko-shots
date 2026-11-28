@@ -5,5 +5,5 @@ __pycache__/
 *.sqlite3-wal
 *.sqlite3-shm
 .env
-e2e/out/
+tests/e2e/out/
 backups/

@@ -5,8 +5,8 @@ import stat
 
 import pytest
 
-from backup import backup
-from db import STATE_MIGRATIONS, connect, migrate, write
+from ekko.backup import backup
+from ekko.db import STATE_MIGRATIONS, connect, migrate, write
 
 
 def make_state(path):

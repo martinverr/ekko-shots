@@ -3,8 +3,8 @@
 import hashlib
 import pytest
 
-from db import STATE_MIGRATIONS, attach_state, connect, migrate, write
-from text import fold, loose
+from ekko.db import STATE_MIGRATIONS, attach_state, connect, migrate, write
+from ekko.search.text import fold, loose
 
 
 @pytest.fixture

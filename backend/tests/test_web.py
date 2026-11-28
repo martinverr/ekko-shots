@@ -11,8 +11,9 @@ from fastapi.testclient import TestClient
 import jwt
 import pytest
 
-import db
-import trash
+from ekko import config, db
+from ekko.web import trash
+from ekko.web.routes import upload
 from tests.conftest import insert_shot
 
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -97,16 +98,15 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SHOTS_STATE", str(state_dir))
     monkeypatch.setenv("SHOTS_AUTH", "off")
 
-    import paths
-    monkeypatch.setattr(paths, "INDEX", index_dir)
-    monkeypatch.setattr(paths, "ORIGINALS", originals_dir)
-    monkeypatch.setattr(paths, "STATE", state_dir)
-    import access
-    importlib.reload(access)
-    import web
-    importlib.reload(web)
+    monkeypatch.setattr(config, "INDEX", index_dir)
+    monkeypatch.setattr(config, "ORIGINALS", originals_dir)
+    monkeypatch.setattr(config, "STATE", state_dir)
+    from ekko import auth
+    importlib.reload(auth)
+    from ekko.web import app as web_app
+    importlib.reload(web_app)
 
-    client = TestClient(web.app, raise_server_exceptions=False)
+    client = TestClient(web_app.app, raise_server_exceptions=False)
     yield SimpleNamespace(
         client=client,
         conn=conn,
@@ -305,6 +305,7 @@ def test_viewer_script_served(env):
     assert 'announce("Copy failed")' in resp.text
 
     for path in (
+        "/static/css/style.css",
         "/static/js/lib.js",
         "/static/js/toast.js",
         "/static/js/rename.js",
@@ -340,21 +341,21 @@ def test_auth_on_enforces_tokens(env, monkeypatch):
     monkeypatch.setenv("ACCESS_AUD", "aud-1")
     monkeypatch.setenv("ACCESS_EMAILS", "me@example.com")
 
-    import access
-    importlib.reload(access)
+    from ekko import auth
+    importlib.reload(auth)
     signing = SimpleNamespace(key=KEY.public_key())
-    monkeypatch.setattr(access, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
+    monkeypatch.setattr(auth, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
 
-    import web
-    importlib.reload(web)
-    client = TestClient(web.app, raise_server_exceptions=False)
+    from ekko.web import app as web_app
+    importlib.reload(web_app)
+    client = TestClient(web_app.app, raise_server_exceptions=False)
 
     # /health is always open
     r_health = client.get("/health")
     assert r_health.status_code == 200
     assert r_health.text == "ok"
 
-    routes = ["/", f"/s/{env.id1}", f"/file/{env.id1}", f"/thumb/{env.id1}", "/static/style.css", "/static/js/viewer.js"]
+    routes = ["/", f"/s/{env.id1}", f"/file/{env.id1}", f"/thumb/{env.id1}", "/static/css/style.css", "/static/js/viewer.js"]
 
     # 403 Forbidden without token
     for route in routes:
@@ -380,15 +381,14 @@ def test_missing_database_gives_503(tmp_path, monkeypatch):
     monkeypatch.setenv("SHOTS_STATE", str(empty_state))
     monkeypatch.setenv("SHOTS_AUTH", "off")
 
-    import paths
-    monkeypatch.setattr(paths, "INDEX", empty_index)
-    monkeypatch.setattr(paths, "STATE", empty_state)
-    import access
-    importlib.reload(access)
-    import web
-    importlib.reload(web)
+    monkeypatch.setattr(config, "INDEX", empty_index)
+    monkeypatch.setattr(config, "STATE", empty_state)
+    from ekko import auth
+    importlib.reload(auth)
+    from ekko.web import app as web_app
+    importlib.reload(web_app)
 
-    client = TestClient(web.app, raise_server_exceptions=False)
+    client = TestClient(web_app.app, raise_server_exceptions=False)
     resp = client.get("/")
     assert resp.status_code == 503
     assert resp.text == "The index is not ready yet"
@@ -452,7 +452,7 @@ def test_theme_cookie_and_icons(env):
 
 
 def test_static_cache_control(env):
-    r_css = env.client.get("/static/style.css")
+    r_css = env.client.get("/static/css/style.css")
     assert r_css.status_code == 200
     assert r_css.headers["cache-control"] == "private, no-cache"
 
@@ -525,8 +525,7 @@ def test_upload_kinds_limits_and_index_collision(env, monkeypatch):
     assert r_idx.json() == {"name": "indexed-2.png", "path": "uploads/indexed-2.png", "kind": "image", "restored": False}
 
     # per-kind size limits return 413
-    import web
-    monkeypatch.setattr(web, "MAX_UPLOAD", {"image": 10, "pdf": 15, "text": 5})
+    monkeypatch.setattr(upload, "MAX_UPLOAD", {"image": 10, "pdf": 15, "text": 5})
     assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).status_code == 413
     assert env.client.post("/upload", content=b"%PDF-1.4\n1234567", headers=SAME_ORIGIN).status_code == 413
     assert env.client.post("/upload", content=b"%PDF-1.4\n123456", headers=SAME_ORIGIN).status_code == 201
@@ -547,13 +546,13 @@ def test_upload_needs_access(env, monkeypatch):
     monkeypatch.setenv("ACCESS_TEAM", "team")
     monkeypatch.setenv("ACCESS_AUD", "aud-1")
     monkeypatch.setenv("ACCESS_EMAILS", "me@example.com")
-    import access
-    importlib.reload(access)
+    from ekko import auth
+    importlib.reload(auth)
     signing = SimpleNamespace(key=KEY.public_key())
-    monkeypatch.setattr(access, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
-    import web
-    importlib.reload(web)
-    client = TestClient(web.app, raise_server_exceptions=False)
+    monkeypatch.setattr(auth, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
+    from ekko.web import app as web_app
+    importlib.reload(web_app)
+    client = TestClient(web_app.app, raise_server_exceptions=False)
 
     assert client.post("/upload", content=PNG, headers=SAME_ORIGIN).status_code == 403
     assert client.get("/static/js/add.js").status_code == 403
@@ -705,13 +704,13 @@ def test_title_security_origin_content_type_and_access(env, monkeypatch):
     monkeypatch.setenv("ACCESS_TEAM", "team")
     monkeypatch.setenv("ACCESS_AUD", "aud-1")
     monkeypatch.setenv("ACCESS_EMAILS", "me@example.com")
-    import access
-    importlib.reload(access)
+    from ekko import auth
+    importlib.reload(auth)
     signing = SimpleNamespace(key=KEY.public_key())
-    monkeypatch.setattr(access, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
-    import web
-    importlib.reload(web)
-    client = TestClient(web.app, raise_server_exceptions=False)
+    monkeypatch.setattr(auth, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
+    from ekko.web import app as web_app
+    importlib.reload(web_app)
+    client = TestClient(web_app.app, raise_server_exceptions=False)
 
     assert client.post(f"/title/{env.id1}", json={"title": "x"}, headers=SAME_ORIGIN).status_code == 403
     good = SAME_ORIGIN | {"cf-access-jwt-assertion": make_token()}
@@ -840,8 +839,6 @@ def test_purge_and_restore_purged_404(env):
 
 
 def test_sweep_retention_copies_bytes_and_outside_originals(env):
-    import web
-
     payload = b"sweep-item-bytes"
     sha = hashlib.sha256(payload).hexdigest()
     (env.originals_dir / "keep.png").write_bytes(payload)
@@ -855,7 +852,7 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
         sconn.close()
 
     # before 30 days keeps the file and purged_at stays NULL
-    trash.sweep(now=deleted_at + web.TRASH_SECONDS - 1)
+    trash.sweep(now=deleted_at + trash.TRASH_SECONDS - 1)
     assert (env.originals_dir / "keep.png").is_file()
 
     # synced-back copy at another path is removed at once, original stays
@@ -866,7 +863,7 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
     assert (env.originals_dir / "keep.png").is_file()
 
     # after 30 days removes the trashed file and sets purged_at
-    trash.sweep(now=deleted_at + web.TRASH_SECONDS)
+    trash.sweep(now=deleted_at + trash.TRASH_SECONDS)
     assert not (env.originals_dir / "keep.png").exists()
     sconn = db.connect(str(env.state_dir / "state.sqlite3"), readonly=True)
     try:
@@ -878,7 +875,7 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
     # any copy after the purge is removed at once
     (env.originals_dir / "dup2.png").write_bytes(payload)
     insert_shot(env.conn, path="dup2.png", taken_at=9202, lines=[], sha256=sha)
-    trash.sweep(now=deleted_at + web.TRASH_SECONDS + 5)
+    trash.sweep(now=deleted_at + trash.TRASH_SECONDS + 5)
     assert not (env.originals_dir / "dup2.png").exists()
 
     # changed bytes on disk are kept
@@ -888,7 +885,7 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
     id_changed = insert_shot(env.conn, path="changed.png", taken_at=9203, lines=[], sha256=sha_changed)
     env.client.post("/delete", json={"ids": [id_changed]}, headers=SAME_ORIGIN)
     (env.originals_dir / "changed.png").write_bytes(b"replaced-bytes")
-    trash.sweep(now=int(time.time()) + web.TRASH_SECONDS + 10)
+    trash.sweep(now=int(time.time()) + trash.TRASH_SECONDS + 10)
     assert (env.originals_dir / "changed.png").is_file()
 
     # path outside originals is never unlinked
@@ -899,14 +896,12 @@ def test_sweep_retention_copies_bytes_and_outside_originals(env):
     with db.write(env.conn):
         env.conn.execute("UPDATE shots SET sha256 = ? WHERE id = ?", (outside_sha, env.id_outside))
     env.client.post("/delete", json={"ids": [env.id_outside]}, headers=SAME_ORIGIN)
-    trash.sweep(now=int(time.time()) + web.TRASH_SECONDS + 10)
+    trash.sweep(now=int(time.time()) + trash.TRASH_SECONDS + 10)
     assert outside_file.is_file()
-    assert web.remove_file("../outside.png", outside_sha) is False
+    assert trash.remove_file("../outside.png", outside_sha) is False
 
 
 def test_sweep_keeps_a_duplicate_while_the_trashed_copy_is_gone(env):
-    import web
-
     payload = b"duplicated-bytes"
     sha = hashlib.sha256(payload).hexdigest()
     for name in ("first.png", "second.png"):
@@ -1044,13 +1039,13 @@ def test_trash_endpoints_security_and_validation(env, monkeypatch):
     monkeypatch.setenv("ACCESS_TEAM", "team")
     monkeypatch.setenv("ACCESS_AUD", "aud-1")
     monkeypatch.setenv("ACCESS_EMAILS", "me@example.com")
-    import access
-    importlib.reload(access)
+    from ekko import auth
+    importlib.reload(auth)
     signing = SimpleNamespace(key=KEY.public_key())
-    monkeypatch.setattr(access, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
-    import web
-    importlib.reload(web)
-    client = TestClient(web.app, raise_server_exceptions=False)
+    monkeypatch.setattr(auth, "keys", SimpleNamespace(get_signing_key_from_jwt=lambda token: signing))
+    from ekko.web import app as web_app
+    importlib.reload(web_app)
+    client = TestClient(web_app.app, raise_server_exceptions=False)
 
     assert client.post("/delete", json={"ids": [env.id1]}, headers=SAME_ORIGIN).status_code == 403
     good = SAME_ORIGIN | {"cf-access-jwt-assertion": make_token()}
@@ -1172,14 +1167,13 @@ def test_trash_view_and_viewer_actions(env):
 
     # delete two shots and backdate one to the final day so both "days left" and "Last day" are checked
     env.client.post("/delete", json={"ids": [env.id1, env.id2]}, headers=SAME_ORIGIN)
-    import web
     sha2 = env.conn.execute("SELECT sha256 FROM shots WHERE id = ?", (env.id2,)).fetchone()["sha256"]
     sconn = db.connect(str(env.state_dir / "state.sqlite3"))
     try:
         with db.write(sconn):
             sconn.execute(
                 "UPDATE deleted SET deleted_at = ? WHERE sha256 = ?",
-                (int(time.time()) - web.TRASH_SECONDS + 3600, sha2),
+                (int(time.time()) - trash.TRASH_SECONDS + 3600, sha2),
             )
     finally:
         sconn.close()

@@ -3,7 +3,7 @@
 import sqlite3
 import pytest
 
-from db import STATE_MIGRATIONS, attach_state, connect, migrate, write
+from ekko.db import STATE_MIGRATIONS, attach_state, connect, migrate, write
 
 
 def test_migrations_applied_once_and_idempotent(tmp_path):

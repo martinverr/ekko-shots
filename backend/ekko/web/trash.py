@@ -7,8 +7,7 @@ from pathlib import Path
 import threading
 import time
 
-import db
-import paths
+from ekko import config, db
 
 TRASH_SECONDS = 30 * 86400
 
@@ -16,7 +15,7 @@ TRASH_SECONDS = 30 * 86400
 @contextmanager
 def state_db():
     """Open the state database and close it on exit."""
-    conn = db.connect(str(paths.STATE / "state.sqlite3"))
+    conn = db.connect(str(config.STATE / "state.sqlite3"))
     try:
         yield conn
     finally:
@@ -25,7 +24,7 @@ def state_db():
 
 def same_file(rel: str, sha256: str) -> Path | None:
     """Resolve rel under originals and return it only if its bytes match sha256."""
-    file_path = paths.resolve_original(rel)
+    file_path = config.resolve_original(rel)
     if file_path is None:
         return None
     try:
@@ -54,8 +53,8 @@ def sweep(now: float | None = None) -> None:
     """Purge trash older than a month and drop deleted content that synced back."""
     if now is None:
         now = time.time()
-    index_path = paths.INDEX / "shots.sqlite3"
-    state_path = paths.STATE / "state.sqlite3"
+    index_path = config.INDEX / "shots.sqlite3"
+    state_path = config.STATE / "state.sqlite3"
     if index_path.is_file() and state_path.is_file():
         conn = db.connect(str(index_path), readonly=True)
         try:

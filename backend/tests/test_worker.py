@@ -11,10 +11,11 @@ import numpy as np
 from pypdf import PdfWriter
 import pytest
 
-from db import STATE_MIGRATIONS, connect, migrate, write
-import ocr
-import text
-from worker import (
+from ekko.db import STATE_MIGRATIONS, connect, migrate, write
+from ekko.search import text
+from ekko.worker import ocr
+from ekko.worker.extract import thumbnail
+from ekko.worker.scan import (
     EXTENSIONS,
     SETTLE_SECONDS,
     file_sha256,
@@ -24,7 +25,6 @@ from worker import (
     run_once,
     scan,
     taken_at,
-    thumbnail,
 )
 
 
@@ -345,7 +345,7 @@ def test_thumbnail_dimensions():
 def test_a_pass_stops_at_one_batch(conn, tmp_path, monkeypatch):
     root, thumbs = tmp_path / "originals", tmp_path / "thumbs"
     thumbs.mkdir()
-    monkeypatch.setattr("worker.BATCH", 2)
+    monkeypatch.setattr("ekko.worker.scan.BATCH", 2)
     for name in ("a.png", "b.png", "c.png"):
         make_image(root / name)
     assert run_once(conn, root, thumbs, read=lambda image: []) == (2, 0)

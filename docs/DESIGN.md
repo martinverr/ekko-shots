@@ -53,23 +53,32 @@ phone ── sync app ──> webdav ──> [originals] <── read/write (upl
 ## Files
 
 ```
-db.py        schema, versioned migrations for index and state, connections, ATTACH helper
-text.py      fold() and loose(): the two normalisations used by index, titles and query
-search.py    query -> items, visibility scopes, kind counts, and lines to match
-ocr.py       image -> lines with boxes; tiling of tall captures
-worker.py    scan loop: images, text, PDFs, tombstoned stubs, hash backfill, removals
-access.py    Cloudflare Access token check
-web.py       FastAPI app: routes, uploads, security headers
-trash.py     30-day purge sweep, guarded file removal, state db helper
-paths.py     originals, index and state roots
-backup.py    incremental backup of state.sqlite3 with integrity check and dump fingerprint
-templates/   Jinja2 (base.html, index.html, shot.html, macros.html, icons.svg)
-static/      style.css, fonts/, and 11 vanilla ES modules under js/
-tests/       pytest
-e2e/         Playwright browser suite and screenshot diff against dev
-docker/      Dockerfile: one image, used by web, worker and backup
-compose.yaml web, worker, webdav and the one-off backup on one machine
-bench/       OCR benchmark: pages, rendered screenshots, bench.py
+backend/ekko/
+  config.py          originals, index and state roots
+  db.py              schema, versioned migrations for index and state, connections, ATTACH helper
+  auth.py            Cloudflare Access token check
+  backup.py          incremental backup of state.sqlite3 with integrity check and dump fingerprint
+  search/
+    text.py          fold() and loose(): the two normalisations used by index, titles and query
+    query.py         query -> items, visibility scopes, kind counts, and lines to match
+  worker/
+    ocr.py           image -> lines with boxes; tiling of tall captures
+    extract.py       text/Markdown and PDF extraction, thumbnail scaling
+    scan.py          scan loop: images, text, PDFs, tombstoned stubs, hash backfill, removals
+    __main__.py      entry point for python -m ekko.worker
+  web/
+    app.py           FastAPI app, lifespan, security headers and Access middleware
+    deps.py          get_db, require_json, fallback captions
+    trash.py         30-day purge sweep, guarded file removal, state db helper
+    routes/          pages.py, files.py, items.py, upload.py
+backend/tests/       pytest suite
+frontend/templates/  Jinja2 (base.html, index.html, shot.html, macros.html, icons.svg)
+frontend/static/     css/style.css, fonts/, and 11 vanilla ES modules under js/
+tests/e2e/           Playwright browser suite and screenshot diff against dev
+scripts/             test.sh, dev.sh, seed.sh, e2e.sh, screens.sh
+Dockerfile           one image, used by web, worker and backup
+compose.yaml         web, worker, webdav and the one-off backup on one machine
+bench/               OCR benchmark: pages, rendered screenshots, bench.py
 ```
 
 ## Database
@@ -138,7 +147,7 @@ CREATE TABLE titles (
 );
 ```
 
-Three scopes in `search.py` (all queries alias `shots` as `s`):
+Three scopes in `search/query.py` (all queries alias `shots` as `s`):
 - `VISIBLE`: `s.sha256 NOT IN (SELECT sha256 FROM st.deleted)` (main grid, search, titles, status).
 - `IN_TRASH`: `EXISTS (SELECT 1 FROM st.deleted d WHERE d.sha256 = s.sha256 AND d.path = s.path AND d.purged_at IS NULL)` (trash grid and trash viewer; ignores synced-back duplicates at other paths).
 - `SERVABLE`: `VISIBLE OR IN_TRASH` (`/file` and `/thumb`).
@@ -228,7 +237,7 @@ screenshot taken during a backlog is searchable in about a minute, not after the
 
 ## Web
 
-FastAPI + Jinja2 server-rendered pages, plus 11 vanilla ES modules under `static/js/` with no
+FastAPI + Jinja2 server-rendered pages, plus 11 vanilla ES modules under `frontend/static/js/` with no
 build step. React/Preact/Lit would add a Node build stage, client routing or dual renderers for
 two pages; Alpine needs `unsafe-eval` or a CSP build. Markup lives in Jinja and `<template>`
 elements (JS never writes `innerHTML` with data); grid events delegate on `main` so swapping

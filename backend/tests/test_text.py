@@ -1,6 +1,6 @@
 """Tests for text folding and loose OCR mapping."""
 
-from text import fold, loose
+from ekko.search.text import fold, loose
 
 
 def test_fold_accent():

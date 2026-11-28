@@ -712,7 +712,7 @@ with sync_playwright() as p:
         home()
         seed = int(time.time() * 1000) % 100000 + 10
         pngs = [page.evaluate("async (s) => { const f = await (%s)(s); return [...new Uint8Array(await f.arrayBuffer())]; }" % MAKE_PNG, seed + i) for i in range(3)]
-        pdf = open("/repo/tests/data/sample.pdf", "rb").read() + f"%% e2e {seed}".encode()
+        pdf = open("/repo/backend/tests/data/sample.pdf", "rb").read() + f"%% e2e {seed}".encode()
         files = [{"name": f"tray-{seed + i}.png", "mimeType": "image/png", "buffer": bytes(b)} for i, b in enumerate(pngs)]
         files.append({"name": f"tray-{seed}.pdf", "mimeType": "application/pdf", "buffer": pdf})
         files.append({"name": f"tray-{seed}.png", "mimeType": "image/png", "buffer": b"\x00\x01 not an image at all"})

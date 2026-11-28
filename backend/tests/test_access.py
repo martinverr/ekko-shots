@@ -16,9 +16,9 @@ def load(monkeypatch, **env):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    import access
+    import ekko.auth
 
-    return importlib.reload(access)
+    return importlib.reload(ekko.auth)
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@
 
 import sqlite3
 
-from text import fold, loose
+from ekko.search.text import fold, loose
 
 PAGE = 60
 

@@ -1,13 +1,14 @@
 #!/bin/bash
 # Reset ekko-shots-dev and seed it: 8 bench shots, 21 shots dated Jul-Oct, a note and a PDF.
-# e2e/seed.sh            builds ekko-shots:dev from this checkout
-# e2e/seed.sh --no-build keeps the ekko-shots:dev image already there (e.g. one built from another branch)
+# scripts/seed.sh            builds ekko-shots:dev from this checkout
+# scripts/seed.sh --no-build keeps the ekko-shots:dev image already there (e.g. one built from another branch)
 set -e
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+cd "$REPO"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-"$REPO/e2e/dev.sh" down -v >/dev/null 2>&1
-"$REPO/e2e/dev.sh" up -d "${1:---build}" >/dev/null 2>&1
+"$REPO/scripts/dev.sh" down -v >/dev/null 2>&1
+"$REPO/scripts/dev.sh" up -d "${1:---build}" >/dev/null 2>&1
 until curl -s -o /dev/null http://127.0.0.1:8098/health && curl -s -o /dev/null -u dev:dev http://127.0.0.1:5246/; do sleep 1; done
 put() { curl -s -o /dev/null -T "$1" -u dev:dev "http://127.0.0.1:5246/$2"; }
 i=0
@@ -31,6 +32,6 @@ for day in 20260714 20260803 20260819 20260911 20260925 20261008 20261021; do
 done
 printf 'Lista della spesa\nlatte, pane, caffè\nRicordarsi la bolletta della luce entro venerdì\n' > "$TMP/nota.txt"
 put "$TMP/nota.txt" nota.txt
-put "$REPO/tests/data/sample.pdf" fattura.pdf
+put "$REPO/backend/tests/data/sample.pdf" fattura.pdf
 until [ "$(docker logs ekko-shots-dev-worker-1 2>&1 | grep -c 'indexed ')" -ge 31 ]; do sleep 5; done
 echo "seeded: $(docker logs ekko-shots-dev-worker-1 2>&1 | grep -c 'indexed ') items"

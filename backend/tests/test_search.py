@@ -1,9 +1,9 @@
 """Tests for search querying and matching lines."""
 
-from db import connect, write
-from search import find, kind_counts, matching_lines, terms
+from ekko.db import connect, write
+from ekko.search.query import find, kind_counts, matching_lines, terms
+from ekko.search.text import fold
 from tests.conftest import insert_shot
-from text import fold
 
 
 def test_terms_blank_and_whitespace():

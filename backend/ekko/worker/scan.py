@@ -13,10 +13,9 @@ import time
 
 import cv2
 
-import db
-import ocr
-import paths
-import text
+from ekko import config, db
+from ekko.search import text
+from ekko.worker import extract, ocr
 
 SCAN_SECONDS = int(os.environ.get("SCAN_SECONDS", "30"))
 SETTLE_SECONDS = 10  # a file touched more recently may still be uploading
@@ -30,9 +29,6 @@ KINDS = {
     ".pdf": "pdf",
 }
 EXTENSIONS = set(KINDS)
-MAX_TEXT_BYTES = 1024 * 1024
-MAX_PDF_PAGES = 300
-MAX_LINES = 20_000
 BATCH = 20  # shots per pass: a screenshot taken during a backlog does not wait for its end
 
 
@@ -74,7 +70,7 @@ def file_sha256(path: Path) -> str:
 
 def load_deleted(state: Path | None = None) -> set[str]:
     """Read all tombstoned content hashes from the state database."""
-    db_path = (paths.STATE if state is None else state) / "state.sqlite3"
+    db_path = (config.STATE if state is None else state) / "state.sqlite3"
     if not db_path.is_file():
         return set()
     conn = db.connect(str(db_path), readonly=True)
@@ -84,66 +80,6 @@ def load_deleted(state: Path | None = None) -> set[str]:
         return set()
     finally:
         conn.close()
-
-
-def plain_line(content: str) -> ocr.Line:
-    """Build an ocr.Line with zeroed box coordinates for non-image text."""
-    return ocr.Line(content, 0.0, 0.0, 0.0, 0.0, 1.0)
-
-
-def read_text(path: Path) -> list[ocr.Line]:
-    """Read up to 1 MB of UTF-8 text and return up to 20 000 non-blank lines."""
-    try:
-        with path.open("rb") as f:
-            raw = f.read(MAX_TEXT_BYTES)
-    except OSError:
-        logging.exception(f"text read failed for {path}")
-        return []
-    content = raw.decode("utf-8", errors="replace").removeprefix("\ufeff")
-    lines = [
-        plain_line(line)
-        for line in content.splitlines()
-        if line.strip()
-    ]
-    return lines[:MAX_LINES]
-
-
-def read_pdf(path: Path) -> tuple[int, list[ocr.Line]]:
-    """Extract text from up to 300 pages of a PDF; returns (page count, lines)."""
-    from pypdf import PdfReader
-
-    try:
-        reader = PdfReader(path)
-        if reader.is_encrypted and not reader.decrypt(""):
-            logging.warning(f"encrypted PDF skipped: {path}")
-            return 0, []
-        pages = len(reader.pages)
-        lines: list[ocr.Line] = []
-        for i in range(min(pages, MAX_PDF_PAGES)):
-            extracted = reader.pages[i].extract_text() or ""
-            for line in extracted.splitlines():
-                if line.strip():
-                    lines.append(plain_line(line))
-                    if len(lines) >= MAX_LINES:
-                        return pages, lines
-        return pages, lines
-    except Exception:
-        logging.exception(f"PDF read failed for {path}")
-        return 0, []
-
-
-def thumbnail(image):
-    """Generate a thumbnail copy scaled to at most 360 px wide and 800 px high."""
-    h, w = image.shape[:2]
-    if w > 360:
-        new_w = 360
-        new_h = max(1, round(h * 360 / w))
-        image = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA)
-    else:
-        image = image.copy()
-    if image.shape[0] > 800:
-        image = image[:800]
-    return image
 
 
 def index_shot(
@@ -175,11 +111,11 @@ def index_shot(
             except Exception:
                 logging.exception(f"OCR failed for {rel}")
                 lines = []
-            thumb = thumbnail(image)
+            thumb = extract.thumbnail(image)
     elif kind == "text":
-        lines = read_text(file_path)
+        lines = extract.read_text(file_path)
     else:
-        pages, lines = read_pdf(file_path)
+        pages, lines = extract.read_pdf(file_path)
 
     taken = taken_at(rel, stat.st_mtime)
     now = int(time.time())
@@ -342,14 +278,14 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     # as PID 1 Python ignores SIGTERM unless it is handled
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    thumbs = paths.INDEX / "thumbs"
+    thumbs = config.INDEX / "thumbs"
     thumbs.mkdir(parents=True, exist_ok=True)
-    conn = db.connect(str(paths.INDEX / "shots.sqlite3"))
+    conn = db.connect(str(config.INDEX / "shots.sqlite3"))
     db.migrate(conn)
     while True:
         indexed = 0
         try:
-            indexed, _ = run_once(conn, paths.ORIGINALS, thumbs)
+            indexed, _ = run_once(conn, config.ORIGINALS, thumbs)
         except Exception:
             logging.exception("unexpected error during scan pass")
         # a full batch means a backlog: go straight on

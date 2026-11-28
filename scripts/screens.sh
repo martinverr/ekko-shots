@@ -1,7 +1,8 @@
 #!/bin/bash
-# Same data, two builds, identical pixels? e2e/screens.sh before ; (swap the image) ; e2e/screens.sh after ; e2e/screens.sh diff
+# Same data, two builds, identical pixels? scripts/screens.sh before ; (swap the image) ; scripts/screens.sh after ; scripts/screens.sh diff
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-OUT="$REPO/e2e/out/screens"
+cd "$REPO"
+OUT="$REPO/tests/e2e/out/screens"
 mkdir -p "$OUT"
 if [ "$1" = diff ]; then
   docker run --rm -v "$OUT:/o" ekko-shots:dev python -c "
@@ -15,4 +16,4 @@ for f in sorted(os.listdir('/o/before')):
   exit
 fi
 docker run --rm --network container:ekko-shots-dev-web-1 -v "$REPO:/repo:ro" -v "$OUT:/out" \
-  mcr.microsoft.com/playwright/python:v1.49.0-noble bash -c "pip install -q playwright==1.49.0 2>/dev/null; python /repo/e2e/screens.py ${1:?before or after}" 2>&1 | tail -3
+  mcr.microsoft.com/playwright/python:v1.49.0-noble bash -c "pip install -q playwright==1.49.0 2>/dev/null; python /repo/tests/e2e/screens.py ${1:?before or after}" 2>&1 | tail -3

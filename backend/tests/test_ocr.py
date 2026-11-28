@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-import ocr
+from ekko.worker import ocr
 
 
 @pytest.mark.parametrize("height", [2402, 2705, 2706, 5000, 23625])
