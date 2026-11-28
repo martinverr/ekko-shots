@@ -2,8 +2,8 @@
 
 Find a screenshot, note or PDF again by typing words it contains.
 
-The phone's sync app uploads the Screenshots folder over WebDAV; a worker extracts text on this
-machine (no cloud) from images (`.png`, `.jpg`, `.jpeg`, `.webp`), UTF-8 text/Markdown
+A phone's sync app uploads its Screenshots folder over WebDAV; a worker extracts text locally
+(no cloud) from images (`.png`, `.jpg`, `.jpeg`, `.webp`), UTF-8 text/Markdown
 (`.txt`, `.md`) and text-layer PDFs (`.pdf`). Items can also be added from the browser via the
 Add box (`+`), by dropping files on the page, or by pasting images or text with `Ctrl+V`. A web
 page searches everything, outlines or marks matching lines, lets you rename items with titles,
@@ -11,6 +11,30 @@ filter by type, and move unwanted items to a 30-day trash.
 
 - Why it is built this way: [docs/DESIGN.md](docs/DESIGN.md)
 - How fast and how accurate the OCR is: [bench/RESULTS.md](bench/RESULTS.md)
+
+## Running it
+
+Docker and one machine are enough; the OCR models are baked into the image, nothing is downloaded at
+run time.
+
+```
+cp .env.example .env            # WebDAV user and password, and how web checks who is signing in
+docker compose up -d --build    # web on http://127.0.0.1:8097, WebDAV on 127.0.0.1:5245
+docker compose logs -f worker   # one line per item read
+```
+
+- **Sign-in.** `web` verifies Cloudflare Access's signed token on every request (`ACCESS_TEAM`,
+  `ACCESS_AUD`, `ACCESS_EMAILS`) and refuses to start without them. Behind a different proxy that
+  signs people in, or for a quick local try, set `SHOTS_AUTH=off` and keep the port on loopback.
+- **Phone.** Any app that mirrors a folder to WebDAV works (FolderSync on Android, for example).
+  Set `WEBDAV_BIND` to the machine's LAN address so the phone can reach it at home; keep it off the
+  internet.
+- **Backups.** `docker compose run --rm backup` copies the state database (titles, trash) into
+  `./backups` when it changed, keeping 14 copies; run it from cron. The original files are not
+  backed up: the phone keeps them, and the index is rebuilt from them.
+
+Mine runs on a small always-on PC, reached through a Cloudflare tunnel with an Access application
+in front, with the phone syncing over WebDAV on the home network.
 
 ## Searching
 
@@ -56,10 +80,11 @@ the grid when ready, elsewhere each row links to its item.
 | `access.py` | checks Cloudflare Access's signed token on every request |
 | `db.py` | SQLite schema and migrations for the index and state databases |
 | `backup.py` | incremental backup of `state.sqlite3` (integrity check, dump fingerprint, keeps 14) |
-| `e2e/` | browser suite and before/after screenshot diff against the dev stack (see `e2e/README.md`) |
+| `e2e/` | browser suite and before/after screenshot diff against a throwaway dev stack (see `e2e/README.md`) |
 
-One Docker image runs `python worker.py`, `uvicorn web:app`, and `python backup.py`.
+One Docker image runs `python worker.py`, `uvicorn web:app`, and `python backup.py`; `compose.yaml` wires them up.
 
 ## Tests
 
-`./run-tests.sh` builds the image and runs pytest inside it, with the network off.
+`./run-tests.sh` builds the image and runs pytest inside it, with the network off. The browser suite
+in `e2e/` drives a real Chromium against a throwaway stack.
