@@ -1,4 +1,4 @@
-# shots: design
+# ekko-shots: design
 
 Find a screenshot, note or PDF again by typing words it contains.
 The numbers in "OCR" come from `bench/` on this machine.

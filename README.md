@@ -1,4 +1,4 @@
-# shots
+# ekko-shots
 
 Find a screenshot, note or PDF again by typing words it contains.
 
