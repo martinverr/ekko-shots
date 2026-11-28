@@ -1,37 +1,56 @@
 {% extends "base.html" %}
 {% from "macros.html" import icon %}
+{% block page %}home{% endblock %}
 {% block head %}
-<script src="/static/upload.js" defer></script>
 <script type="module" src="/static/js/theme.js"></script>
+<script type="module" src="/static/js/add.js"></script>
 <script type="module" src="/static/js/grid.js"></script>
+<script type="module" src="/static/js/filters.js"></script>
+<script type="module" src="/static/js/scrubber.js"></script>
 {% endblock %}
 {% block content %}
 {% set theme = request.cookies.get('theme') %}
+{% set filter_tip = 'Filter: ' ~ active_filter.label if active_filter else 'Filter' %}
 <header class="bar">
+  <button class="icon-btn filter-btn{% if active_filter %} is-active{% endif %}" type="button" aria-label="{{ filter_tip }}" aria-expanded="false" aria-controls="filters" data-tip="{{ filter_tip }}">
+    {% if active_filter %}{{ icon(active_filter.icon) }}<span>{{ active_filter.label }}</span>{% else %}{{ icon('list-filter') }}{% endif %}
+  </button>
   <form class="search" action="/" method="get" role="search">
     {{ icon('search') }}
     <input type="search" name="q" value="{{ q }}" aria-label="Search" placeholder="Search"{% if not q %} autofocus{% endif %}>
+    {% if trash %}<input type="hidden" name="in" value="trash">{% endif %}
+    {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
   </form>
   <div class="bar-actions">
-    <input class="visually-hidden" id="add" type="file" multiple accept="image/png,image/jpeg,image/webp" aria-label="Add files">
-    <label class="icon-btn" for="add" aria-label="Add files" data-tip="Add files">{{ icon('image-plus') }}</label>
+    <button class="icon-btn" type="button" popovertarget="add-box" aria-label="Add files" data-tip="Add files">{{ icon('image-plus') }}</button>
     <button class="icon-btn" type="button" id="theme" aria-label="Dark theme" data-tip="Dark theme" aria-pressed="{{ 'true' if theme == 'dark' else 'false' }}">{{ icon('moon', 'i-moon') }}{{ icon('sun', 'i-sun') }}</button>
   </div>
 </header>
+<nav class="filters float" id="filters" aria-label="Filter">
+  <ul>
+    {% for f in filters %}
+    <li{% if f.key == 'trash' %} class="filters-trash"{% endif %}>
+      <a class="filter" href="{{ f.href }}"{% if f.active %} aria-current="page"{% endif %}>
+        {{ icon(f.icon) }}<span class="filter-label">{{ f.label }}</span>{% if f.count is not none %}<span class="filter-count">{{ f.count }}</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</nav>
+<div class="filters-scrim" hidden></div>
 <main>
   <h1 class="visually-hidden">Shots</h1>
-  <p class="status" id="status" role="status" hidden></p>
   <div id="results">
   {% if not shots %}
     {% if not q %}
-      <p class="empty">Nothing here yet.</p>
+      <p class="empty">{% if trash %}Trash is empty.{% else %}Nothing here yet.{% endif %}</p>
     {% else %}
       <p class="empty">No screenshot contains “{{ q }}”.</p>
     {% endif %}
   {% else %}
     <div class="grid">
       {% for shot in shots %}
-        {% if loop.first or shot.month != loop.previtem.month %}
+        {% if not trash and (loop.first or shot.month != loop.previtem.month) %}
         <h2 class="month" id="{{ shot.month_id }}">{{ shot.month }}</h2>
         {% endif %}
         <div class="cell" data-id="{{ shot.id }}" data-kind="{{ shot.kind }}">
@@ -50,8 +69,15 @@
           </a>
           <p class="caption" data-title="{{ shot.title }}" id="cap-{{ shot.id }}" data-fallback="{{ shot.fallback }}">{{ shot.caption }}</p>
           <div class="cell-actions">
+            {% if trash %}
+            <button class="cell-btn" type="button" data-restore aria-label="Restore" aria-describedby="cap-{{ shot.id }}" data-tip="Restore"><span>{{ icon('rotate-ccw', 'i-sm') }}</span></button>
+            <button class="cell-btn" type="button" data-select aria-label="Select to delete forever" aria-describedby="cap-{{ shot.id }}" data-tip="Select to delete forever"><span>{{ icon('trash', 'i-sm') }}</span></button>
+            {% else %}
             <button class="cell-btn" type="button" data-rename aria-label="Rename" aria-describedby="cap-{{ shot.id }}" data-tip="Rename"><span>{{ icon('pencil', 'i-sm') }}</span></button>
+            <button class="cell-btn" type="button" data-select aria-label="Select to delete" aria-describedby="cap-{{ shot.id }}" data-tip="Select to delete"><span>{{ icon('trash', 'i-sm') }}</span></button>
+            {% endif %}
           </div>
+          <button class="pick" type="button" role="checkbox" aria-checked="false" aria-labelledby="cap-{{ shot.id }}" hidden><span>{{ icon('check') }}</span></button>
         </div>
       {% endfor %}
     </div>
@@ -70,5 +96,56 @@
   {% endif %}
   </div>
 </main>
-<div class="drop" aria-hidden="true">Drop to add</div>
+{% if not trash %}
+<nav class="scrubber" aria-label="Months" hidden>
+  <span class="scrub-track"></span>
+  <span class="scrub-thumb"><span class="scrub-now float"></span></span>
+  <ol class="scrub-months">{% for m in months %}<li><a href="#{{ m.id }}">{{ m.short }}</a></li>{% endfor %}</ol>
+</nav>
+{% endif %}
+<div class="add-box float" id="add-box" popover>
+  <input class="visually-hidden" id="add-input" type="file" multiple autofocus
+         accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,.md,.txt">
+  <label class="zone" for="add-input">
+    {{ icon('image-plus', 'i-lg') }}
+    <b>Drop files here</b>
+    <span>or choose files</span>
+  </label>
+</div>
+<dialog id="preview" class="preview" aria-label="Preview"></dialog>
+{% endblock %}
+{% block dock_slot %}
+{% if trash %}
+<div class="bulk float" id="bulk" hidden>
+  <button class="icon-btn" type="button" data-cancel aria-label="Cancel selection" data-tip="Cancel" data-tip-pos="above">{{ icon('x') }}</button>
+  <p class="bulk-count" aria-live="polite">1 selected</p>
+  <button class="icon-btn" type="button" data-all aria-label="Select all" data-tip="Select all" data-tip-pos="above">{{ icon('check-check') }}</button>
+  <button class="primary-btn" type="button" data-restore>{{ icon('rotate-ccw', 'i-sm') }}Restore</button>
+  <button class="icon-btn danger" type="button" data-purge aria-label="Delete forever" data-tip="Delete forever" data-tip-pos="above">{{ icon('trash') }}<span class="purge-armed">Delete forever?</span></button>
+</div>
+{% else %}
+<div class="bulk float" id="bulk" hidden>
+  <button class="icon-btn" type="button" data-cancel aria-label="Cancel selection" data-tip="Cancel" data-tip-pos="above">{{ icon('x') }}</button>
+  <p class="bulk-count" aria-live="polite">1 selected</p>
+  <button class="icon-btn" type="button" data-all aria-label="Select all" data-tip="Select all" data-tip-pos="above">{{ icon('check-check') }}</button>
+  <button class="danger-btn" type="button" data-delete>{{ icon('trash', 'i-sm') }}Delete</button>
+</div>
+{% endif %}
+{% endblock %}
+{% block dock_tray %}
+<section class="tray float" id="tray" aria-label="Uploads" hidden>
+  <header class="tray-head">
+    <p class="tray-sum"></p>
+    <button class="icon-btn" type="button" data-collapse aria-expanded="true" aria-controls="tray-rows" aria-label="Hide list" data-tip="Hide list" data-tip-pos="above">{{ icon('chevron-down') }}</button>
+    <button class="icon-btn" type="button" data-close aria-label="Close" data-tip="Close" data-tip-pos="above" hidden>{{ icon('x') }}</button>
+  </header>
+  <ul class="tray-rows" id="tray-rows"></ul>
+</section>
+<template id="t-tray-row">
+  <li><a class="tray-row" data-state="queued">
+    <span class="tray-pv">{{ icon('image') }}{{ icon('file-text', 'i-doc') }}<img alt="" hidden></span>
+    <span class="tray-main"><span class="tray-name"></span><span class="tray-state"></span><span class="tray-progress"><i></i></span></span>
+    <span class="tray-icon">{{ icon('loader', 'i-spin') }}{{ icon('check', 'i-ok') }}{{ icon('alert', 'i-err') }}</span>
+  </a></li>
+</template>
 {% endblock %}

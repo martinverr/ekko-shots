@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/style.css">
   {% block head %}{% endblock %}
 </head>
-<body>
+<body data-page="{% block page %}{% endblock %}">
 {% include "icons.svg" %}
 {% block content %}{% endblock %}
 <div class="dock" id="dock" popover="manual">
@@ -18,7 +18,8 @@
     <div class="toast float" id="toast" hidden><p class="toast-text"></p><button class="text-btn toast-action" type="button" hidden></button></div>
   </div>
   {% block dock_tray %}{% endblock %}
+  {# inside the dock so it travels into an open modal dialog and stays audible #}
+  <p class="visually-hidden" id="announce" role="status" aria-atomic="true"></p>
 </div>
-<p class="visually-hidden" id="announce" role="status" aria-atomic="true"></p>
 </body>
 </html>

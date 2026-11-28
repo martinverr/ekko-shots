@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 import hashlib
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -28,7 +29,11 @@ import text
 ORIGINALS = Path(os.environ.get("SHOTS_ORIGINALS", "/originals"))
 INDEX = Path(os.environ.get("SHOTS_INDEX", "/index"))
 STATE = Path(os.environ.get("SHOTS_STATE", "/state"))
-MAX_UPLOAD = 25 * 1024 * 1024
+MAX_UPLOAD = {
+    "image": 25 * 1024 * 1024,
+    "pdf": 50 * 1024 * 1024,
+    "text": 1024 * 1024,
+}
 TRASH_SECONDS = 30 * 86400
 VALID_KINDS = ("image", "text", "pdf")
 IMAGE_TYPES = {
@@ -318,7 +323,10 @@ def index(
     found_shots, has_more = search.find(conn, q, page, kind=kind_val, trash=trash)
     base = page_url(q, kind_val, trash)
     qs = "" if base == "/" else base[1:]
+    now = time.time()
     items = []
+    months = []
+    seen_months: set[str] = set()
     for row in found_shots:
         w = row["width"]
         h = row["height"]
@@ -340,7 +348,11 @@ def index(
                 first_line = text_rows[0]["text"]
                 preview = "\n".join(r["text"] for r in text_rows)[:600]
 
-        if q:
+        days_left = None
+        if trash:
+            days_left = math.ceil((row["deleted_at"] + TRASH_SECONDS - now) / 86400)
+            fallback = "Last day" if days_left <= 1 else f"{days_left} days left"
+        elif q:
             matches = search.matching_lines(conn, row["id"], q)
             if matches:
                 fallback = matches[0]["text"]
@@ -354,6 +366,10 @@ def index(
             fallback = shot_fallback(conn, row, first_line)
 
         title = row["title"] or ""
+        month_id = f"m-{dt:%Y-%m}"
+        if not trash and month_id not in seen_months:
+            seen_months.add(month_id)
+            months.append({"id": month_id, "short": f"{dt:%b %Y}"})
         items.append({
             "id": row["id"],
             "filename": fn,
@@ -367,13 +383,62 @@ def index(
             "title": title,
             "caption": title or fallback,
             "fallback": fallback,
+            "days_left": days_left,
             "href": f"/s/{row['id']}{qs}",
             "month": f"{dt:%B %Y}",
-            "month_id": f"m-{dt:%Y-%m}",
+            "month_id": month_id,
         })
 
     newer_url = page_url(q, kind_val, trash, page - 1) if page > 1 else None
     older_url = page_url(q, kind_val, trash, page + 1) if has_more else None
+
+    counts = search.kind_counts(conn) if not q else None
+    filters = [
+        {
+            "key": "all",
+            "label": "All",
+            "icon": "layout-grid",
+            "href": page_url(q),
+            "count": counts["all"] if counts is not None else None,
+            "active": kind_val is None and not trash,
+        },
+        {
+            "key": "image",
+            "label": "Images",
+            "icon": "image",
+            "href": page_url(q, "image", trash),
+            "count": counts["image"] if counts is not None else None,
+            "active": kind_val == "image",
+        },
+        {
+            "key": "text",
+            "label": "Text",
+            "icon": "text",
+            "href": page_url(q, "text", trash),
+            "count": counts["text"] if counts is not None else None,
+            "active": kind_val == "text",
+        },
+        {
+            "key": "pdf",
+            "label": "PDF",
+            "icon": "file-text",
+            "href": page_url(q, "pdf", trash),
+            "count": counts["pdf"] if counts is not None else None,
+            "active": kind_val == "pdf",
+        },
+        {
+            "key": "trash",
+            "label": "Trash",
+            "icon": "trash",
+            "href": page_url(q, kind_val, not trash),
+            "count": counts["trash"] if counts is not None else None,
+            "active": trash,
+        },
+    ]
+    # trash takes precedence on the chip so the user still sees they are viewing the trash
+    active_filter = next((f for f in filters if f["key"] == "trash" and f["active"]), None)
+    if active_filter is None:
+        active_filter = next((f for f in filters if f["key"] == kind_val and f["active"]), None)
 
     return templates.TemplateResponse(
         request,
@@ -382,6 +447,9 @@ def index(
             "q": q,
             "kind": kind_val,
             "trash": trash,
+            "filters": filters,
+            "active_filter": active_filter,
+            "months": months,
             "shots": items,
             "newer_url": newer_url,
             "older_url": older_url,
@@ -636,19 +704,89 @@ def set_title(shot_id: int, body: TitleBody, conn=Depends(get_db)):
     return {"title": clean, "caption": clean or shot_fallback(conn, row)}
 
 
-@app.post("/upload", response_class=PlainTextResponse, status_code=201)
+def detect_upload(body: bytes, filename: str) -> tuple[str, str] | None:
+    """Decide item kind and stored extension from uploaded bytes, never from headers."""
+    if not body:
+        return None
+    img_ext = image_suffix(body[:12])
+    if img_ext is not None:
+        return "image", img_ext
+    if body.startswith(b"%PDF-"):
+        return "pdf", ".pdf"
+    if b"\x00" in body:
+        return None
+    try:
+        body.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    ext = ".md" if Path(filename.replace("\\", "/")).suffix.lower() == ".md" else ".txt"
+    return "text", ext
+
+
+def _path_in_index(conn: sqlite3.Connection, rel: str) -> bool:
+    """Return True if the index already holds a row for rel."""
+    try:
+        return conn.execute("SELECT 1 FROM shots WHERE path = ?", (rel,)).fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+@app.get("/status")
+def upload_status(path: list[str] = Query(default=[]), conn=Depends(get_db)):
+    """Return indexing state for up to 60 uploaded paths in request order."""
+    if not 1 <= len(path) <= 60 or any(len(p) > 300 for p in path):
+        raise HTTPException(status_code=400, detail="Invalid paths")
+
+    unique = list(dict.fromkeys(path))
+    placeholders = ",".join("?" * len(unique))
+    rows = conn.execute(
+        f"""
+        SELECT s.id, s.path, s.kind, s.width, s.pages,
+               (SELECT COUNT(*) FROM lines l WHERE l.shot_id = s.id) AS line_count
+        FROM shots s
+        WHERE s.path IN ({placeholders}) AND {search.VISIBLE}
+        """,
+        unique,
+    ).fetchall()
+    by_path = {row["path"]: row for row in rows}
+
+    items = []
+    for p in path:
+        row = by_path.get(p)
+        if row is None:
+            items.append({"path": p, "state": "waiting"})
+        elif (row["kind"] == "image" and row["width"] == 0) or (row["kind"] == "pdf" and row["pages"] == 0):
+            items.append({"path": p, "state": "unreadable", "id": row["id"]})
+        else:
+            items.append({
+                "path": p,
+                "state": "read",
+                "id": row["id"],
+                "kind": row["kind"],
+                "lines": row["line_count"],
+            })
+    return {"items": items}
+
+
+@app.post("/upload", status_code=201)
 async def upload(request: Request):
-    """Add one image from the browser; the worker finds it like any other file."""
+    """Add one image, PDF or text file from the browser; the worker indexes it."""
+    stream_limit = max(MAX_UPLOAD.values())
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
-        if len(body) > MAX_UPLOAD:
+        if len(body) > stream_limit:
             raise HTTPException(status_code=413, detail="Too large")
-    suffix = image_suffix(bytes(body[:12]))
-    if suffix is None:
-        raise HTTPException(status_code=400, detail="Not a PNG, JPEG or WebP image")
+    raw = bytes(body)
+    raw_name = unquote(request.headers.get("x-filename", ""))
+    detected = detect_upload(raw, raw_name)
+    if detected is None:
+        raise HTTPException(status_code=400, detail="Not an image, PDF or text file")
+    kind, suffix = detected
+    if len(raw) > MAX_UPLOAD[kind]:
+        raise HTTPException(status_code=413, detail="Too large")
 
-    digest = hashlib.sha256(body).hexdigest()
+    digest = hashlib.sha256(raw).hexdigest()
     state_path = STATE / "state.sqlite3"
     if state_path.is_file():
         state_conn = db.connect(str(state_path))
@@ -666,7 +804,7 @@ async def upload(request: Request):
                         {
                             "name": Path(tomb["path"]).name,
                             "path": tomb["path"],
-                            "kind": "image",
+                            "kind": kind,
                             "restored": True,
                         },
                         status_code=200,
@@ -675,16 +813,33 @@ async def upload(request: Request):
             state_conn.close()
 
     # the name is only a label: no folders, no odd characters, the extension the content calls for
-    stem = Path(unquote(request.headers.get("x-filename", "")).replace("\\", "/")).stem
+    stem = Path(raw_name.replace("\\", "/")).stem
     stem = re.sub(r"[^\w .-]", "_", stem).strip(" .")[:100] or "screenshot"
     folder = ORIGINALS / "uploads"
-    folder.mkdir(exist_ok=True)
-    target, n = folder / f"{stem}{suffix}", 1
-    while target.exists():
-        n += 1
-        target = folder / f"{stem}-{n}{suffix}"
+    folder.mkdir(parents=True, exist_ok=True)
+    rel = f"uploads/{stem}{suffix}"
+    target, n = ORIGINALS / rel, 1
+    index_path = INDEX / "shots.sqlite3"
+    idx_conn = db.connect(str(index_path), readonly=True) if index_path.is_file() else None
+    try:
+        # skip paths already in the index too so /status by path always refers to one upload
+        while target.exists() or (idx_conn is not None and _path_in_index(idx_conn, rel)):
+            n += 1
+            rel = f"uploads/{stem}-{n}{suffix}"
+            target = ORIGINALS / rel
+    finally:
+        if idx_conn is not None:
+            idx_conn.close()
     # a dot name until it is complete: the worker skips those
     part = folder / f".{secrets.token_hex(8)}.part"
-    part.write_bytes(body)
+    part.write_bytes(raw)
     os.replace(part, target)
-    return target.name
+    return JSONResponse(
+        {
+            "name": target.name,
+            "path": rel,
+            "kind": kind,
+            "restored": False,
+        },
+        status_code=201,
+    )

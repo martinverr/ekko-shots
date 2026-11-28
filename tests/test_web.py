@@ -299,10 +299,21 @@ def test_viewer_script_served(env):
     assert 'announce("Copied")' in resp.text
     assert 'announce("Copy failed")' in resp.text
 
-    for path in ("/static/js/lib.js", "/static/js/toast.js", "/static/js/rename.js", "/static/js/grid.js"):
+    for path in (
+        "/static/js/lib.js",
+        "/static/js/toast.js",
+        "/static/js/rename.js",
+        "/static/js/grid.js",
+        "/static/js/filters.js",
+        "/static/js/scrubber.js",
+        "/static/js/add.js",
+        "/static/js/tray.js",
+    ):
         r = env.client.get(path)
         assert r.status_code == 200
         assert r.headers["cache-control"] == "private, no-cache"
+
+    assert env.client.get("/static/upload.js").status_code == 404
 
 
 def test_security_headers_and_no_store(env):
@@ -390,11 +401,14 @@ SAME_ORIGIN = {"origin": "http://testserver"}
 
 def test_home_has_add_and_month_headings(env):
     resp = env.client.get("/")
-    assert '<input class="visually-hidden" id="add" type="file" multiple' in resp.text
-    assert '<label class="icon-btn" for="add" aria-label="Add files" data-tip="Add files">' in resp.text
+    assert '<button class="icon-btn" type="button" popovertarget="add-box" aria-label="Add files" data-tip="Add files">' in resp.text
+    assert '<div class="add-box float" id="add-box" popover>' in resp.text
+    assert '<input class="visually-hidden" id="add-input" type="file" multiple autofocus' in resp.text
+    assert "application/pdf" in resp.text
     assert 'href="#i-image-plus"' in resp.text
-    assert '<script src="/static/upload.js" defer></script>' in resp.text
+    assert '<script type="module" src="/static/js/add.js"></script>' in resp.text
     assert '<script type="module" src="/static/js/theme.js"></script>' in resp.text
+    assert "upload.js" not in resp.text
     # every shot of the fixture is from January 1970: one heading for all of them
     assert resp.text.count('<h2 class="month" id="m-1970-01">January 1970</h2>') == 1
     assert f'data-id="{env.id1}" data-kind="image"' in resp.text
@@ -441,37 +455,74 @@ def test_static_cache_control(env):
 def test_upload_stores_the_image_under_uploads(env):
     resp = env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": "Schermata%20del%20gioved%C3%AC.png"})
     assert resp.status_code == 201
-    assert resp.text == "Schermata del giovedì.png"
-    assert (env.originals_dir / "uploads" / resp.text).read_bytes() == PNG
+    assert resp.json() == {
+        "name": "Schermata del giovedì.png",
+        "path": "uploads/Schermata del giovedì.png",
+        "kind": "image",
+        "restored": False,
+    }
+    assert (env.originals_dir / "uploads" / "Schermata del giovedì.png").read_bytes() == PNG
     # nothing half-written is left behind
-    assert [p.name for p in (env.originals_dir / "uploads").iterdir()] == [resp.text]
+    assert [p.name for p in (env.originals_dir / "uploads").iterdir()] == ["Schermata del giovedì.png"]
 
 
 def test_upload_name_cannot_leave_the_folder_and_follows_the_content(env):
     jpeg = b"\xff\xd8\xff\xe0" + b"pixels"
     resp = env.client.post("/upload", content=jpeg, headers=SAME_ORIGIN | {"x-filename": "..%2F..%2Fevil%3Cb%3E.png"})
     assert resp.status_code == 201
-    assert resp.text == "evil_b_.jpg"
+    assert resp.json() == {
+        "name": "evil_b_.jpg",
+        "path": "uploads/evil_b_.jpg",
+        "kind": "image",
+        "restored": False,
+    }
     assert (env.originals_dir / "uploads" / "evil_b_.jpg").exists()
     assert not (env.originals_dir.parent / "evil_b_.jpg").exists()
 
     webp = b"RIFF\x00\x00\x00\x00WEBPVP8 "
-    assert env.client.post("/upload", content=webp, headers=SAME_ORIGIN | {"x-filename": "C%3A%5Cshots%5Cwin.webp"}).text == "win.webp"
+    assert env.client.post("/upload", content=webp, headers=SAME_ORIGIN | {"x-filename": "C%3A%5Cshots%5Cwin.webp"}).json()["name"] == "win.webp"
     # no name at all, then the same name again
-    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).text == "screenshot.png"
-    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).text == "screenshot-2.png"
-    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": ".hidden.png"}).text == "hidden.png"
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).json()["name"] == "screenshot.png"
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).json()["name"] == "screenshot-2.png"
+    assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": ".hidden.png"}).json()["name"] == "hidden.png"
 
 
-def test_upload_refuses_what_is_not_an_image_or_too_large(env, monkeypatch):
-    resp = env.client.post("/upload", content=b"<svg onload=alert(1)>", headers=SAME_ORIGIN | {"x-filename": "a.png"})
-    assert resp.status_code == 400
+def test_upload_kinds_limits_and_index_collision(env, monkeypatch):
+    # PDF and text extensions follow content, .md is kept
+    r_pdf = env.client.post("/upload", content=b"%PDF-1.4\nbody", headers=SAME_ORIGIN | {"x-filename": "report.png"})
+    assert r_pdf.status_code == 201
+    assert r_pdf.json() == {"name": "report.pdf", "path": "uploads/report.pdf", "kind": "pdf", "restored": False}
+    assert (env.originals_dir / "uploads" / "report.pdf").read_bytes() == b"%PDF-1.4\nbody"
+
+    r_txt = env.client.post("/upload", content=b"<svg onload=alert(1)>", headers=SAME_ORIGIN | {"x-filename": "a.png"})
+    assert r_txt.status_code == 201
+    assert r_txt.json() == {"name": "a.txt", "path": "uploads/a.txt", "kind": "text", "restored": False}
+    assert (env.originals_dir / "uploads" / "a.txt").read_bytes() == b"<svg onload=alert(1)>"
+
+    r_md = env.client.post("/upload", content=b"# Heading\nbody", headers=SAME_ORIGIN | {"x-filename": "notes.md"})
+    assert r_md.status_code == 201
+    assert r_md.json() == {"name": "notes.md", "path": "uploads/notes.md", "kind": "text", "restored": False}
+    assert (env.originals_dir / "uploads" / "notes.md").read_bytes() == b"# Heading\nbody"
+
+    # binary non-image/non-PDF and empty body are refused with 400
+    assert env.client.post("/upload", content=b"\x00\x01\x02\x03", headers=SAME_ORIGIN | {"x-filename": "bin.png"}).status_code == 400
+    assert env.client.post("/upload", content=b"\xff\xfe\xfd", headers=SAME_ORIGIN | {"x-filename": "bad.txt"}).status_code == 400
     assert env.client.post("/upload", content=b"", headers=SAME_ORIGIN).status_code == 400
 
+    # name skips a path that exists only in the index
+    insert_shot(env.conn, path="uploads/indexed.png", taken_at=9800, lines=[])
+    r_idx = env.client.post("/upload", content=PNG, headers=SAME_ORIGIN | {"x-filename": "indexed.png"})
+    assert r_idx.status_code == 201
+    assert r_idx.json() == {"name": "indexed-2.png", "path": "uploads/indexed-2.png", "kind": "image", "restored": False}
+
+    # per-kind size limits return 413
     import web
-    monkeypatch.setattr(web, "MAX_UPLOAD", 10)
+    monkeypatch.setattr(web, "MAX_UPLOAD", {"image": 10, "pdf": 15, "text": 5})
     assert env.client.post("/upload", content=PNG, headers=SAME_ORIGIN).status_code == 413
-    assert not (env.originals_dir / "uploads").exists() or not list((env.originals_dir / "uploads").iterdir())
+    assert env.client.post("/upload", content=b"%PDF-1.4\n1234567", headers=SAME_ORIGIN).status_code == 413
+    assert env.client.post("/upload", content=b"%PDF-1.4\n123456", headers=SAME_ORIGIN).status_code == 201
+    assert env.client.post("/upload", content=b"123456", headers=SAME_ORIGIN).status_code == 413
+    assert env.client.post("/upload", content=b"12345", headers=SAME_ORIGIN).status_code == 201
 
 
 def test_upload_needs_the_same_origin(env):
@@ -496,7 +547,7 @@ def test_upload_needs_access(env, monkeypatch):
     client = TestClient(web.app, raise_server_exceptions=False)
 
     assert client.post("/upload", content=PNG, headers=SAME_ORIGIN).status_code == 403
-    assert client.get("/static/upload.js").status_code == 403
+    assert client.get("/static/js/add.js").status_code == 403
     good = SAME_ORIGIN | {"cf-access-jwt-assertion": make_token()}
     assert client.post("/upload", content=PNG, headers=good).status_code == 201
 
@@ -1064,4 +1115,270 @@ def test_viewer_by_kind(env):
     assert r_scan.status_code == 200
     assert "<span>2 pages</span>" in r_scan.text
     assert "No text found" in r_scan.text
+
+
+def test_preview_dialog_and_viewer_attributes(env):
+    home = env.client.get("/")
+    assert home.status_code == 200
+    assert '<body data-page="home">' in home.text
+    assert '<dialog id="preview" class="preview" aria-label="Preview"></dialog>' in home.text
+    assert "style=" not in home.text
+
+    viewer = env.client.get(f"/s/{env.id1}?q=invoice")
+    assert viewer.status_code == 200
+    assert '<body data-page="viewer">' in viewer.text
+    assert f'<main class="viewer" data-id="{env.id1}" data-back="/?q=invoice">' in viewer.text
+    assert "autofocus" not in viewer.text
+    assert "style=" not in viewer.text
+
+
+def test_selection_mode_markup(env):
+    resp = env.client.get("/")
+    assert resp.status_code == 200
+    assert (
+        f'data-select aria-label="Select to delete" aria-describedby="cap-{env.id1}" data-tip="Select to delete"'
+        in resp.text
+    )
+    assert 'href="#i-trash"' in resp.text
+    assert (
+        f'<button class="pick" type="button" role="checkbox" aria-checked="false" aria-labelledby="cap-{env.id1}" hidden>'
+        in resp.text
+    )
+    assert 'href="#i-check"' in resp.text
+    assert '<div class="bulk float" id="bulk" hidden>' in resp.text
+    assert 'data-cancel aria-label="Cancel selection" data-tip="Cancel" data-tip-pos="above"' in resp.text
+    assert 'data-all aria-label="Select all" data-tip="Select all" data-tip-pos="above"' in resp.text
+    assert "data-delete" in resp.text
+    assert "Delete</button>" in resp.text
+    assert "style=" not in resp.text
+
+
+def test_trash_view_and_viewer_actions(env):
+    # empty trash renders "Trash is empty." and trash bulk bar without month headings
+    empty_resp = env.client.get("/?in=trash")
+    assert empty_resp.status_code == 200
+    assert "Trash is empty." in empty_resp.text
+    assert 'class="month"' not in empty_resp.text
+    assert "data-purge" in empty_resp.text
+    assert "style=" not in empty_resp.text
+
+    # delete two shots and backdate one to the final day so both "days left" and "Last day" are checked
+    env.client.post("/delete", json={"ids": [env.id1, env.id2]}, headers=SAME_ORIGIN)
+    import web
+    sha2 = env.conn.execute("SELECT sha256 FROM shots WHERE id = ?", (env.id2,)).fetchone()["sha256"]
+    sconn = db.connect(str(env.state_dir / "state.sqlite3"))
+    try:
+        with db.write(sconn):
+            sconn.execute(
+                "UPDATE deleted SET deleted_at = ? WHERE sha256 = ?",
+                (int(time.time()) - web.TRASH_SECONDS + 3600, sha2),
+            )
+    finally:
+        sconn.close()
+
+    trash_resp = env.client.get("/?in=trash")
+    assert trash_resp.status_code == 200
+    assert 'class="month"' not in trash_resp.text
+    assert "30 days left" in trash_resp.text
+    assert f'id="cap-{env.id2}" data-fallback="Last day">Last day</p>' in trash_resp.text
+    assert f'data-restore aria-label="Restore" aria-describedby="cap-{env.id1}" data-tip="Restore"' in trash_resp.text
+    assert 'data-select aria-label="Select to delete forever"' in trash_resp.text
+    assert "data-rename" not in trash_resp.text
+    assert "data-delete" not in trash_resp.text
+    assert "data-purge" in trash_resp.text
+    assert "Delete forever?" in trash_resp.text
+    assert "Restore</button>" in trash_resp.text
+    assert "style=" not in trash_resp.text
+
+    # title still takes precedence over days-left caption while data-fallback keeps days left
+    sha1 = env.conn.execute("SELECT sha256 FROM shots WHERE id = ?", (env.id1,)).fetchone()["sha256"]
+    sconn = db.connect(str(env.state_dir / "state.sqlite3"))
+    try:
+        with db.write(sconn):
+            sconn.execute("INSERT INTO titles (sha256, title, folded) VALUES (?, ?, ?)", (sha1, "Kept note", "kept note"))
+    finally:
+        sconn.close()
+    titled_trash = env.client.get("/?in=trash")
+    assert f'id="cap-{env.id1}" data-fallback="30 days left">Kept note</p>' in titled_trash.text
+
+    # viewer in trash shows Restore and Delete forever, no Rename or Delete
+    viewer_resp = env.client.get(f"/s/{env.id1}?in=trash")
+    assert viewer_resp.status_code == 200
+    assert 'data-back="/?in=trash"' in viewer_resp.text
+    assert "data-restore>" in viewer_resp.text
+    assert "Restore</button>" in viewer_resp.text
+    assert "data-purge>" in viewer_resp.text
+    assert "Delete forever" in viewer_resp.text
+    assert "data-rename" not in viewer_resp.text
+    assert "data-delete" not in viewer_resp.text
+    assert "Original</a>" in viewer_resp.text
+    assert "style=" not in viewer_resp.text
+
+
+def test_filter_panel_entries_counts_and_active(env):
+    insert_shot(env.conn, path="note.txt", taken_at=9700, lines=["invoice line"], width=0, height=0, kind="text")
+    insert_shot(env.conn, path="doc.pdf", taken_at=9701, lines=["invoice pdf"], width=0, height=0, kind="pdf", pages=2)
+    env.client.post("/delete", json={"ids": [env.id3]}, headers=SAME_ORIGIN)
+
+    r_home = env.client.get("/?page=2")
+    assert r_home.status_code == 200
+    assert '<script type="module" src="/static/js/filters.js"></script>' in r_home.text
+    assert '<nav class="filters float" id="filters" aria-label="Filter">' in r_home.text
+    assert '<div class="filters-scrim" hidden></div>' in r_home.text
+    assert 'class="icon-btn filter-btn"' in r_home.text
+    assert 'aria-label="Filter"' in r_home.text
+    assert 'aria-controls="filters"' in r_home.text
+    assert 'aria-expanded="false"' in r_home.text
+
+    nav = r_home.text.split('<nav class="filters float"', 1)[1].split("</nav>", 1)[0]
+    p_all = nav.index(">All<")
+    p_img = nav.index(">Images<")
+    p_txt = nav.index(">Text<")
+    p_pdf = nav.index(">PDF<")
+    p_trash = nav.index(">Trash<")
+    assert p_all < p_img < p_txt < p_pdf < p_trash
+
+    # counts present without q: 5 visible total (3 images including outside, 1 text, 1 pdf), 1 in trash
+    assert '<a class="filter" href="/" aria-current="page">' in nav
+    assert '<span class="filter-label">All</span><span class="filter-count">5</span>' in nav
+    assert '<span class="filter-label">Images</span><span class="filter-count">3</span>' in nav
+    assert '<span class="filter-label">Text</span><span class="filter-count">1</span>' in nav
+    assert '<span class="filter-label">PDF</span><span class="filter-count">1</span>' in nav
+    assert '<span class="filter-label">Trash</span><span class="filter-count">1</span>' in nav
+    assert "style=" not in r_home.text
+
+    # with q: counts absent, hrefs keep q and drop page
+    r_q = env.client.get("/?q=invoice&page=2")
+    assert r_q.status_code == 200
+    nav_q = r_q.text.split('<nav class="filters float"', 1)[1].split("</nav>", 1)[0]
+    assert 'class="filter-count"' not in nav_q
+    assert 'href="/?q=invoice"' in nav_q
+    assert 'href="/?kind=image&amp;q=invoice"' in nav_q
+    assert 'href="/?kind=text&amp;q=invoice"' in nav_q
+    assert 'href="/?kind=pdf&amp;q=invoice"' in nav_q
+    assert 'href="/?in=trash&amp;q=invoice"' in nav_q
+
+    # ?kind=pdf&q=invoice: PDF active, button reads "Filter: PDF", search keeps kind
+    r_pdf = env.client.get("/?kind=pdf&q=invoice")
+    assert r_pdf.status_code == 200
+    assert 'class="icon-btn filter-btn is-active"' in r_pdf.text
+    assert 'aria-label="Filter: PDF"' in r_pdf.text
+    assert '<span>PDF</span>' in r_pdf.text
+    form_pdf = r_pdf.text.split('<form class="search"', 1)[1].split("</form>", 1)[0]
+    assert '<input type="hidden" name="kind" value="pdf">' in form_pdf
+    assert 'name="in"' not in form_pdf
+    nav_pdf = r_pdf.text.split('<nav class="filters float"', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?kind=pdf&amp;q=invoice" aria-current="page"' in nav_pdf
+    assert 'href="/?q=invoice" aria-current="page"' not in nav_pdf
+
+    # ?in=trash&kind=pdf&q=invoice: Trash toggle drops in, kind keeps in, form carries both
+    r_trash_pdf = env.client.get("/?in=trash&kind=pdf&q=invoice")
+    assert r_trash_pdf.status_code == 200
+    assert 'aria-label="Filter: Trash"' in r_trash_pdf.text
+    assert '<span>Trash</span>' in r_trash_pdf.text
+    form_tp = r_trash_pdf.text.split('<form class="search"', 1)[1].split("</form>", 1)[0]
+    assert '<input type="hidden" name="in" value="trash">' in form_tp
+    assert '<input type="hidden" name="kind" value="pdf">' in form_tp
+    nav_tp = r_trash_pdf.text.split('<nav class="filters float"', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?in=trash&amp;kind=pdf&amp;q=invoice" aria-current="page"' in nav_tp
+    assert 'href="/?kind=pdf&amp;q=invoice" aria-current="page"' in nav_tp
+    assert 'href="/?q=invoice" aria-current="page"' not in nav_tp
+
+
+def test_filter_pagination_keeps_kind_and_in(env):
+    ids = []
+    for i in range(65):
+        ids.append(insert_shot(env.conn, path=f"doc_{i}.pdf", taken_at=5000 + i, lines=[], kind="pdf", pages=1))
+
+    r1 = env.client.get("/?kind=pdf")
+    assert r1.status_code == 200
+    pag1 = r1.text.split('<nav class="pagination">', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?page=2&amp;kind=pdf"' in pag1
+
+    r2 = env.client.get("/?page=2&kind=pdf")
+    assert r2.status_code == 200
+    pag2 = r2.text.split('<nav class="pagination">', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?page=1&amp;kind=pdf"' in pag2
+
+    # trash pagination preserves both in=trash and kind=pdf
+    env.client.post("/delete", json={"ids": ids}, headers=SAME_ORIGIN)
+    rt = env.client.get("/?in=trash&kind=pdf&page=2")
+    assert rt.status_code == 200
+    pag_t = rt.text.split('<nav class="pagination">', 1)[1].split("</nav>", 1)[0]
+    assert 'href="/?page=1&amp;in=trash&amp;kind=pdf"' in pag_t
+
+
+def test_status_endpoint_states_order_and_validation(env):
+    id_txt = insert_shot(env.conn, path="uploads/note.txt", taken_at=9801, lines=["a", "b"], width=0, height=0, kind="text")
+    id_pdf = insert_shot(env.conn, path="uploads/doc.pdf", taken_at=9802, lines=["one"], width=0, height=0, kind="pdf", pages=3)
+    id_bad_pdf = insert_shot(env.conn, path="uploads/bad.pdf", taken_at=9803, lines=[], width=0, height=0, kind="pdf", pages=0)
+    # trashed item must answer waiting
+    env.client.post("/delete", json={"ids": [env.id2]}, headers=SAME_ORIGIN)
+
+    paths = [
+        "uploads/missing.png",
+        "uploads/note.txt",
+        "broken.png",
+        "sub/shot2.png",
+        "uploads/bad.pdf",
+        "uploads/doc.pdf",
+        "shot1.png",
+    ]
+    resp = env.client.get("/status", params=[("path", p) for p in paths])
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+    assert resp.json() == {
+        "items": [
+            {"path": "uploads/missing.png", "state": "waiting"},
+            {"path": "uploads/note.txt", "state": "read", "id": id_txt, "kind": "text", "lines": 2},
+            {"path": "broken.png", "state": "unreadable", "id": env.id3},
+            {"path": "sub/shot2.png", "state": "waiting"},
+            {"path": "uploads/bad.pdf", "state": "unreadable", "id": id_bad_pdf},
+            {"path": "uploads/doc.pdf", "state": "read", "id": id_pdf, "kind": "pdf", "lines": 1},
+            {"path": "shot1.png", "state": "read", "id": env.id1, "kind": "image", "lines": 2},
+        ]
+    }
+
+    assert env.client.get("/status").status_code == 400
+    assert env.client.get("/status", params=[("path", f"p{i}") for i in range(61)]).status_code == 400
+    assert env.client.get("/status", params={"path": "a" * 301}).status_code == 400
+    assert env.client.get("/status", params={"path": "a" * 300}).status_code == 200
+
+
+def test_home_has_tray_markup(env):
+    resp = env.client.get("/")
+    assert resp.status_code == 200
+    assert '<section class="tray float" id="tray" aria-label="Uploads" hidden>' in resp.text
+    assert '<ul class="tray-rows" id="tray-rows"></ul>' in resp.text
+    assert '<template id="t-tray-row">' in resp.text
+    assert "data-collapse" in resp.text
+    assert "data-close" in resp.text
+    assert "style=" not in resp.text
+
+
+def test_scrubber_months_on_grid_and_absent_in_trash(env):
+    # Nov 2026 (two items share one month link) and Oct 2026 in UTC+1/UTC
+    insert_shot(env.conn, path="nov_a.png", taken_at=1794700000, lines=[])
+    insert_shot(env.conn, path="nov_b.png", taken_at=1794600000, lines=[])
+    insert_shot(env.conn, path="oct.png", taken_at=1792000000, lines=[])
+
+    r_home = env.client.get("/")
+    assert r_home.status_code == 200
+    assert '<script type="module" src="/static/js/scrubber.js"></script>' in r_home.text
+    assert '<nav class="scrubber" aria-label="Months" hidden>' in r_home.text
+    scrubber = r_home.text.split('<nav class="scrubber" aria-label="Months" hidden>', 1)[1].split("</nav>", 1)[0]
+    assert scrubber.count('href="#m-2026-11"') == 1
+    assert '<li><a href="#m-2026-11">Nov 2026</a></li>' in scrubber
+    assert '<li><a href="#m-2026-10">Oct 2026</a></li>' in scrubber
+    assert '<li><a href="#m-1970-01">Jan 1970</a></li>' in scrubber
+    assert scrubber.index("#m-2026-11") < scrubber.index("#m-2026-10") < scrubber.index("#m-1970-01")
+    assert "style=" not in r_home.text
+
+    env.client.post("/delete", json={"ids": [env.id1]}, headers=SAME_ORIGIN)
+    r_trash = env.client.get("/?in=trash")
+    assert r_trash.status_code == 200
+    assert '<nav class="scrubber"' not in r_trash.text
+
+
+
 

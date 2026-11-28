@@ -13,16 +13,23 @@ let hovered = false;
 let focused = false;
 let currentAction = null;
 
-function raiseDock() {
+// a modal dialog makes everything outside it inert, so the dock lives inside the open one
+export function homeDock() {
   if (!dock?.showPopover) return;
+  const home = document.querySelector("dialog:modal") || document.body;
+  // a hide and show replays the entrance of everything in the dock: only when it must move or rise
+  if (home === document.body && dock.parentElement === home && dock.matches(":popover-open")) return;
   try {
     // re-showing puts the dock above any open modal dialog in the top layer
     if (dock.matches(":popover-open")) dock.hidePopover();
+    if (dock.parentElement !== home) home.append(dock);
     dock.showPopover();
   } catch {
     // ignore if unsupported
   }
 }
+
+const raiseDock = homeDock;
 
 function hide() {
   clearTimeout(timer);
